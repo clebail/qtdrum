@@ -10,9 +10,10 @@
 #include <time.h>
 #include <signal.h>
 #include <unistd.h>
+#ifdef Q_OS_MACOS
+#include <dispatch/dispatch.h>
+#endif
 #include "ui_CMainWindow.h"
-
-typedef void (*FPHandler) (union sigval);
 
 class CTimerParams : public QObject {
     Q_OBJECT
@@ -52,6 +53,7 @@ private slots:
     void onTempsUpdate(int, int);
     void on_drumWidget_mute(SPad *, const QPoint &);
     void onMute(void);
+    void applyTheme(void);
 protected:
     virtual void closeEvent(QCloseEvent *event);
 private:
@@ -63,7 +65,11 @@ private:
     bool isOpenFileUnsaved;
     QString openFileName;
     QString fullOpenFileName;
+#ifdef Q_OS_MACOS
+    dispatch_source_t posixTimer;
+#else
     timer_t posixTimer;
+#endif
     QSettings *settings;
     QMediaPlayer *speechPlayer;
     QAudioOutput *speechOutput;
@@ -81,6 +87,7 @@ private:
     void stopPOSIXTimer(void);
     bool setPOSIXTimerTime(int intervalMS);
     void enableControls(bool enable);
+    void updatePlayIcon(bool running);
     void pause(void);
     void play(void);
 };

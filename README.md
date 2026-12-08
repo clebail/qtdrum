@@ -4,7 +4,7 @@
 
 # 🥁 qtdrum
 
-> A tiny, no-nonsense drum machine for **Linux**, built with Qt & RtMidi — because sometimes a guitarist just needs a robot to keep the beat.
+> A tiny, no-nonsense drum machine for **Linux** and **macOS**, built with Qt & RtMidi — because sometimes a guitarist just needs a robot to keep the beat.
 
 ![qtdrum in action](https://github.com/clebail/qtdrum/raw/master/resources/images/screen_shot_1.png "qtdrum")
 
@@ -67,6 +67,27 @@ git clean -fX   # removes only git-ignored build artifacts
 qmake6 && make
 ```
 
+### 🍎 macOS
+
+With [Homebrew](https://brew.sh):
+
+```bash
+brew install qt rtmidi fluid-synth
+qmake
+make
+open qtdrum.app
+```
+
+`qmake` builds a proper `qtdrum.app` bundle (icon and French translation included). macOS has no POSIX timers (`timer_create`), so the beat is driven by a strict GCD dispatch timer instead.
+
+macOS doesn't expose a MIDI synth on its own, so start FluidSynth first — it shows up as a CoreMIDI port. Homebrew doesn't ship a General MIDI soundfont: download one (e.g. FluidR3_GM.sf2) and pass it to the script:
+
+```bash
+./startFluidsynth.sh ~/Music/FluidR3_GM.sf2   # or: SOUNDFONT=... ./startFluidsynth.sh
+```
+
+Then launch `qtdrum` and pick the FluidSynth port. If no MIDI port is available, qtdrum still opens — it just stays silent until you pick one.
+
 ## ⌨️ Default shortcuts
 
 | Key   | Action              |
@@ -80,6 +101,7 @@ All remappable from the Options dialog — set it up for your trusty footswitch.
 
 ## 📜 What's new
 
+- 🍎 **macOS support** — GCD timer instead of POSIX timers, Homebrew RtMidi via `pkg-config`, `.app` bundle with its own icon, CoreAudio/CoreMIDI FluidSynth script.
 - 🚀 **Ported to Qt6** — builds with `qmake6`; the spoken bar count now plays through `QAudioOutput`.
 - 🐢 **Slow tempos fixed** — the beat no longer refuses to start at 60 BPM or below with one subdivision per beat.
 - 🔁 **Reset key remappable** — the reset shortcut list in the Options dialog is no longer empty.

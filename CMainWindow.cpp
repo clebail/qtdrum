@@ -11,6 +11,7 @@
 #include "CMainWindow.h"
 #include "CDrumKit.h"
 #include "COptionsDialog.h"
+#include "CTheme.h"
 
 #define ONE_MINUTE              (static_cast<int>(60000))
 #define ONE_SECOND              (static_cast<int>(1000))
@@ -21,6 +22,7 @@ static QList<SPad*> emptyList(void) {
     return list;
 }
 
+#ifndef Q_OS_MACOS
 static struct itimerspec intervalToItimerspec(int intervalMS) {
     struct itimerspec itimer;
 
@@ -30,9 +32,9 @@ static struct itimerspec intervalToItimerspec(int intervalMS) {
 
     return itimer;
 }
+#endif
 
-static void timerHandler(union sigval sigval) {
-    CTimerParams *timerParams = static_cast<CTimerParams *>(sigval.sival_ptr);
+static void timerTick(CTimerParams *timerParams) {
 
     if(timerParams->timerValue < timerParams->nbTemps) {
         if(timerParams->timerValue % timerParams->nbDiv == 0) {
@@ -73,6 +75,16 @@ static void timerHandler(union sigval sigval) {
     timerParams->timerValue++;
 }
 
+#ifdef Q_OS_MACOS
+static void timerHandler(void *context) {
+    timerTick(static_cast<CTimerParams *>(context));
+}
+#else
+static void timerHandler(union sigval sigval) {
+    timerTick(static_cast<CTimerParams *>(sigval.sival_ptr));
+}
+#endif
+
 void CTimerParams::emitTempsUpdate(int value, int temps) {
     emit(tempsUpdate(value, temps));
 }
@@ -102,7 +114,6 @@ CMainWindow::CMainWindow(QWidget *parent) : QMainWindow(parent) {
                         << new SPad(QString::fromUtf8("Ride Cymbal 2"), 59, QByteArray("0000000000000000"))
                         ;
 
-    setStyleSheet("QMainWindow { background-color: #efefef; }");
 
     settings = new QSettings("clebail", "qtdrum");
 
@@ -115,14 +126,17 @@ CMainWindow::CMainWindow(QWidget *parent) : QMainWindow(parent) {
     spNbDiv->setMinimum(MIN_DIV);
     spNbDiv->setMaximum(MAX_DIV);
 
-    ssTemps->setSegmentColor(QColor(0x93, 0x65, 0xb8));
-    taTimer->setSegmentColor(QColor(0x1f, 0xb5, 0xac));
 
     cbMidiPort->addItems(CDrumKit::getInstance()->getMidiPorts());
 
     drumWidget->addPads(&pads);
 
     playing = false;
+    applyTheme();
+    connect(QGuiApplication::styleHints(), &QStyleHints::colorSchemeChanged, this, &CMainWindow::applyTheme);
+#ifdef Q_OS_MACOS
+    posixTimer = nullptr;
+#endif
     timerParams.drumWidget = drumWidget;
 
     realTimeTimer = new QTimer(this);
@@ -462,6 +476,44 @@ QFont CMainWindow::getFont(QString resourceName) {
     return QFont(family);
 }
 
+#ifdef Q_OS_MACOS
+// macOS n'a pas les timers POSIX (timer_create) : on utilise un timer GCD strict.
+bool CMainWindow::startPOSIXTimer(int intervalMS) {
+    dispatch_queue_t queue = dispatch_get_global_queue(QOS_CLASS_USER_INTERACTIVE, 0);
+
+    posixTimer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, DISPATCH_TIMER_STRICT, queue);
+    if(posixTimer == nullptr) {
+        return false;
+    }
+
+    dispatch_set_context(posixTimer, static_cast<void *>(&timerParams));
+    dispatch_source_set_event_handler_f(posixTimer, timerHandler);
+    setPOSIXTimerTime(intervalMS);
+    dispatch_resume(posixTimer);
+
+    return true;
+}
+
+void CMainWindow::stopPOSIXTimer(void) {
+    if(posixTimer != nullptr) {
+        dispatch_source_cancel(posixTimer);
+        dispatch_release(posixTimer);
+        posixTimer = nullptr;
+    }
+}
+
+bool CMainWindow::setPOSIXTimerTime(int intervalMS) {
+    if(posixTimer == nullptr) {
+        return false;
+    }
+
+    uint64_t interval = static_cast<uint64_t>(intervalMS) * NSEC_PER_MSEC;
+
+    dispatch_source_set_timer(posixTimer, dispatch_time(DISPATCH_TIME_NOW, static_cast<int64_t>(interval)), interval, 0);
+
+    return true;
+}
+#else
 bool CMainWindow::startPOSIXTimer(int intervalMS) {
     struct itimerspec itimer = intervalToItimerspec(intervalMS);
     struct sigevent sigev;
@@ -494,6 +546,26 @@ bool CMainWindow::setPOSIXTimerTime(int intervalMS) {
 
     return false;
 }
+#endif
+
+void CMainWindow::applyTheme(void) {
+    bool dark = CTheme::isDark();
+
+    // En clair on garde le gris d'origine ; en sombre on laisse la couleur native de macOS.
+    setStyleSheet(dark ? QString() : QString("QMainWindow { background-color: #efefef; }"));
+
+    ssTemps->setSegmentColor(dark ? QColor(0xb0, 0x86, 0xdb) : QColor(0x93, 0x65, 0xb8));
+    taTimer->setSegmentColor(dark ? QColor(0x2e, 0xcc, 0xc2) : QColor(0x1f, 0xb5, 0xac));
+    taTimer->update();
+
+    updatePlayIcon(playing);
+}
+
+void CMainWindow::updatePlayIcon(bool running) {
+    QString path = running ? ":/qtdrum/resources/images/stop.png" : ":/qtdrum/resources/images/play.png";
+
+    pbPlayPause->setIcon(CTheme::tintedIcon(path, CTheme::isDark() ? QColor(0xe5, 0xe5, 0xe7) : QColor(Qt::black)));
+}
 
 void CMainWindow::enableControls(bool enable) {
     cbMidiPort->setEnabled(enable);
@@ -513,7 +585,7 @@ void CMainWindow::pause(void) {
 
     enableControls(true);
 
-    pbPlayPause->setIcon(QIcon(":/qtdrum/resources/images/play.png"));
+    updatePlayIcon(false);
 
     stopPOSIXTimer();
 
@@ -534,7 +606,7 @@ void CMainWindow::play(void) {
 
     enableControls(false);
 
-    pbPlayPause->setIcon(QIcon(":/qtdrum/resources/images/stop.png"));
+    updatePlayIcon(true);
 
     startPOSIXTimer(ONE_MINUTE / spTempo->value() / timerParams.nbDiv);
 

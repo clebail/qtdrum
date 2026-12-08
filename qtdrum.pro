@@ -5,14 +5,22 @@
 #-------------------------------------------------
 
 QT       += core gui multimedia
-CONFIG += lrelease
+CONFIG += lrelease embed_translations
 
 greaterThan(QT_MAJOR_VERSION, 4): QT += widgets
 
 TARGET = qtdrum
 TEMPLATE = app
-INCLUDEPATH += /usr/include/rtmidi /usr/include/alsa
-LIBS += -lrtmidi -ljack -lpthread -lrt
+macx {
+    # Homebrew : brew install qt rtmidi
+    CONFIG += link_pkgconfig sdk_no_version_check
+    PKGCONFIG += rtmidi
+    ICON = resources/images/qtdrum.icns
+    QMAKE_TARGET_BUNDLE_PREFIX = fr.clebail
+} else:unix {
+    INCLUDEPATH += /usr/include/rtmidi /usr/include/alsa
+    LIBS += -lrtmidi -ljack -lpthread -lrt
+}
 
 SOURCES += main.cpp\
         CMainWindow.cpp \
@@ -28,7 +36,8 @@ HEADERS  += CMainWindow.h \
     CDrumKit.h \
     CSevenSeg.h \
 	CTimeAffich.h \
-    COptionsDialog.h
+    COptionsDialog.h \
+    CTheme.h
 
 FORMS    += CMainWindow.ui \
     COptionsDialog.ui

@@ -3,6 +3,7 @@
 #include <QMouseEvent>
 #include <QtDebug>
 #include "CDrumWidget.h"
+#include "CTheme.h"
 
 #define TEMPS_WIDTH             (static_cast<int>(24))
 #define TEMPS_HEIGHT            (static_cast<int>(24))
@@ -20,6 +21,8 @@ CDrumWidget::CDrumWidget(QWidget *parent) : QWidget(parent) {
 
     setMouseTracking(true);
     setContextMenuPolicy(Qt::DefaultContextMenu);
+
+    connect(QGuiApplication::styleHints(), &QStyleHints::colorSchemeChanged, this, qOverload<>(&QWidget::update));
 }
 
 void CDrumWidget::addPad(SPad *pad, bool doRepaint) {
@@ -47,11 +50,23 @@ QList<QByteArray> CDrumWidget::getMatrices() {
 void CDrumWidget::paintEvent(QPaintEvent *event) {
     QPainter painter(this);
     QRect header;
-    QColor border(0x6f, 0x7f, 0x87);
-    QColor backgroundTemps(0x62, 0x76, 0x7c);
-    QColor backgroundCurrent(0xfd, 0x72, 0x72);
-    QColor background(0x6f, 0x89, 0x92);
-    QPen pen(border);
+    bool dark = CTheme::isDark();
+    QColor canvas = dark ? QColor(0x1e, 0x1e, 0x1e) : QColor(Qt::white);
+    QColor border = dark ? QColor(0x2b, 0x36, 0x3b) : QColor(0x6f, 0x7f, 0x87);
+    QColor backgroundTemps = dark ? QColor(0x34, 0x42, 0x49) : QColor(0x62, 0x76, 0x7c);
+    QColor backgroundCurrent = dark ? QColor(0xe0, 0x5d, 0x5d) : QColor(0xfd, 0x72, 0x72);
+    QColor background = dark ? QColor(0x3d, 0x4b, 0x52) : QColor(0x6f, 0x89, 0x92);
+    QColor headerText = dark ? QColor(0xf0, 0xf0, 0xf0) : QColor(Qt::white);
+    QColor rowEven = dark ? QColor(0x27, 0x27, 0x29) : QColor(0xef, 0xef, 0xef);
+    QColor rowOdd = canvas;
+    QColor rowOver = dark ? QColor(0x5c, 0x3b, 0x37) : QColor(0xfa, 0xb1, 0xa0);
+    QColor text = dark ? QColor(0xe5, 0xe5, 0xe7) : QColor(Qt::black);
+    QColor mutedText = dark ? QColor(0x8e, 0x8e, 0x93) : QColor(Qt::gray);
+    QColor cellBorder = dark ? QColor(0x5d, 0x6a, 0x71) : QColor(0x6f, 0x7f, 0x87);
+    QColor cellEmpty = dark ? QColor(0x2c, 0x2c, 0x2e) : QColor(Qt::white);
+    QColor cellOn = dark ? QColor(0x3b, 0x9e, 0xea) : QColor(0x2c, 0x89, 0xc9);
+    QColor cellMuted = dark ? QColor(0x63, 0x63, 0x66) : QColor(Qt::gray);
+    QPen pen(cellBorder);
     int titleWidth = event->rect().width() - nbTemps * TEMPS_WIDTH;
     int i, x ,y;
     QFont font = QFont(painter.font());
@@ -61,15 +76,15 @@ void CDrumWidget::paintEvent(QPaintEvent *event) {
 
     painter.setRenderHint(QPainter::Antialiasing);
 
-    painter.setPen(Qt::white);
-    painter.setBrush(Qt::white);
+    painter.setPen(canvas);
+    painter.setBrush(canvas);
     painter.drawRect(event->rect());
 
     header=QRect(0, 0, titleWidth, TEMPS_HEIGHT);
     painter.setPen(border);
     painter.setBrush(background);
     painter.drawRect(header);
-    painter.setPen(Qt::white);
+    painter.setPen(headerText);
     painter.drawText(header, tr("Pad"), QTextOption(Qt::AlignHCenter | Qt::AlignVCenter));
 
     for(i=0;i<nbTemps;i++) {
@@ -80,7 +95,7 @@ void CDrumWidget::paintEvent(QPaintEvent *event) {
         painter.setPen(border);
         painter.setBrush(curTemps != -1 && i == curTemps ? backgroundCurrent : onTemps ? backgroundTemps : background);
         painter.drawRect(header);
-        painter.setPen(Qt::white);
+        painter.setPen(headerText);
         if(onTemps) {
             painter.drawText(header, QString::number(i / nbDivPerBeat + 1), QTextOption(Qt::AlignHCenter | Qt::AlignVCenter));
         }
@@ -93,16 +108,16 @@ void CDrumWidget::paintEvent(QPaintEvent *event) {
         y = i * TEMPS_HEIGHT + TEMPS_HEIGHT + 1;
 
         header=QRect(0, y, titleWidth, TEMPS_HEIGHT);
-        painter.setPen(Qt::white);
-        painter.setBrush(i == curLineOver ? QColor(0xfa, 0xb1, 0xa0) : (even ? QColor(0xEF, 0xEF, 0xEF) : Qt::white));
+        QColor rowColor = i == curLineOver ? rowOver : (even ? rowEven : rowOdd);
+        painter.setPen(rowColor);
+        painter.setBrush(rowColor);
         painter.drawRect(QRect(0, y, event->rect().width(), TEMPS_HEIGHT));
-        painter.setPen(Qt::black);
 
         if(pads.at(i)->mute) {
-             painter.setPen(Qt::gray);
+             painter.setPen(mutedText);
              painter.setFont(muteFont);
         } else {
-            painter.setPen(Qt::black);
+            painter.setPen(text);
             painter.setFont(font);
         }
 
@@ -115,7 +130,7 @@ void CDrumWidget::paintEvent(QPaintEvent *event) {
 
             header=QRect(x + TEMPS_CASE_DIFF_WIDTH, y + TEMPS_CASE_DIFF_HEIGHT, CASE_WIDTH, CASE_HEIGHT);
             painter.setPen(pen);
-            painter.setBrush(ba.at(j) == '1' ? (pads.at(i)->mute ? Qt::gray : QColor(0x2c, 0x89, 0xc9)) : Qt::white);
+            painter.setBrush(ba.at(j) == '1' ? (pads.at(i)->mute ? cellMuted : cellOn) : cellEmpty);
             painter.drawRect(header);
         }
     }

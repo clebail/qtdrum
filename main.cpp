@@ -17,7 +17,8 @@ int main(int argc, char *argv[]){
         a.installTranslator(&qtTranslator);
     }
 
-    if(qtDrumTranslator.load("qtdrum_"+lang, a.applicationDirPath())) {
+    if(qtDrumTranslator.load("qtdrum_"+lang, ":/i18n")
+            || qtDrumTranslator.load("qtdrum_"+lang, a.applicationDirPath())) {
         a.installTranslator(&qtDrumTranslator);
     }
 

@@ -7,3 +7,5 @@ Makefile
 qtdrum
 .qm
 .qmake.stash
+*.app
+qmake_qmake_*.qrc

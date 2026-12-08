@@ -1,3 +1,4 @@
+#include <QtGlobal>
 #include "CDrumKit.h"
 
 static CDrumKit *instance = nullptr;
@@ -16,7 +17,17 @@ void CDrumKit::init(int portNumber) {
     if(midiOut->isPortOpen()) {
         midiOut->closePort();
     }
-    midiOut->openPort(static_cast<unsigned>(portNumber));
+
+    if(portNumber < 0 || static_cast<unsigned>(portNumber) >= midiOut->getPortCount()) {
+        return;
+    }
+
+    try {
+        midiOut->openPort(static_cast<unsigned>(portNumber));
+    } catch(RtMidiError &error) {
+        qWarning("qtdrum: %s", error.what());
+        return;
+    }
 
     message.push_back(192);
     message.push_back(5);
@@ -30,6 +41,10 @@ void CDrumKit::init(int portNumber) {
 
 void CDrumKit::playNote(char note) {
     std::vector<unsigned char> message;
+
+    if(!midiOut->isPortOpen()) {
+        return;
+    }
 
     message.push_back(153);
     message.push_back(static_cast<unsigned char>(note));
