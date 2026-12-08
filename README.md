@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="resources/images/drum-icon.svg" alt="qtdrum icon" width="128">
+</p>
+
 # 🥁 qtdrum
 
 > A tiny, no-nonsense drum machine for **Linux**, built with Qt & RtMidi — because sometimes a guitarist just needs a robot to keep the beat.
@@ -32,14 +36,35 @@ So `qtdrum` was born: a featherweight loop sequencer that fires MIDI notes at yo
 
 Then launch `qtdrum`, choose the MIDI port, paint a pattern, and hit play. 🎸
 
-## 🔨 Building
-
-You'll need **Qt5** (core, gui, widgets, multimedia) and **RtMidi**.
+The FluidSynth script expects the General MIDI soundfont at `/usr/share/sounds/sf2/FluidR3_GM.sf2`. On Debian / Ubuntu:
 
 ```bash
-qmake
+sudo apt install fluidsynth fluid-soundfont-gm   # or: timidity
+```
+
+## 🔨 Building
+
+You'll need **Qt6** (core, gui, widgets, multimedia) and **RtMidi**.
+
+On Debian / Ubuntu:
+
+```bash
+sudo apt install qt6-base-dev qt6-multimedia-dev qt6-tools-dev-tools librtmidi-dev
+```
+
+Then:
+
+```bash
+qmake6
 make
 ./qtdrum
+```
+
+Upgrading from an old Qt5 build? Wipe the generated files first, or `make` will pick up stale Qt5 `moc_*` / `ui_*` files:
+
+```bash
+git clean -fX   # removes only git-ignored build artifacts
+qmake6 && make
 ```
 
 ## ⌨️ Default shortcuts
@@ -47,11 +72,19 @@ make
 | Key   | Action              |
 |-------|---------------------|
 | `B`   | Play / Stop         |
-| `+`   | Tempo up (+10 BPM)  |
-| `-`   | Tempo down (-10 BPM)|
+| `+`   | Tempo up (+5 BPM)   |
+| `-`   | Tempo down (-5 BPM) |
 | `0`   | Reset the loop      |
 
 All remappable from the Options dialog — set it up for your trusty footswitch.
+
+## 📜 What's new
+
+- 🚀 **Ported to Qt6** — builds with `qmake6`; the spoken bar count now plays through `QAudioOutput`.
+- 🐢 **Slow tempos fixed** — the beat no longer refuses to start at 60 BPM or below with one subdivision per beat.
+- 🔁 **Reset key remappable** — the reset shortcut list in the Options dialog is no longer empty.
+- 🎚️ **Finer tempo steps** — `+` / `-` now move the tempo by 5 BPM instead of 10.
+- 🎨 **New icon colour** — the drum kit is now purple, so it stays visible on light themes too.
 
 ---
 

@@ -5,17 +5,30 @@
 #include <QFileDialog>
 #include <QKeyEvent>
 #include <QUrl>
-#include <QSound>
+#include <QFile>
+#include <QFileInfo>
+#include <QTextStream>
 #include "CMainWindow.h"
 #include "CDrumKit.h"
 #include "COptionsDialog.h"
 
 #define ONE_MINUTE              (static_cast<int>(60000))
 #define ONE_SECOND              (static_cast<int>(1000))
+#define TEMPO_STEP              (static_cast<int>(5))
 
 static QList<SPad*> emptyList(void) {
     QList<SPad*> list;
     return list;
+}
+
+static struct itimerspec intervalToItimerspec(int intervalMS) {
+    struct itimerspec itimer;
+
+    itimer.it_interval.tv_sec = intervalMS / ONE_SECOND;
+    itimer.it_interval.tv_nsec = (static_cast<long>(intervalMS % ONE_SECOND)) * 1000000L;
+    itimer.it_value = itimer.it_interval;
+
+    return itimer;
 }
 
 static void timerHandler(union sigval sigval) {
@@ -94,6 +107,8 @@ CMainWindow::CMainWindow(QWidget *parent) : QMainWindow(parent) {
     settings = new QSettings("clebail", "qtdrum");
 
     speechPlayer = new QMediaPlayer(this);
+    speechOutput = new QAudioOutput(this);
+    speechPlayer->setAudioOutput(speechOutput);
 
     spNbBeat->setMinimum(MIN_BEAT);
     spNbBeat->setMaximum(MAX_BEAT);
@@ -157,15 +172,15 @@ bool CMainWindow::eventFilter(QObject *object, QEvent *event) {
         }
 
         if(keyEvent->key() == keyUpTempo) {
-            if(spTempo->value() <= spTempo->maximum() - 10) {
-                spTempo->setValue(spTempo->value() + 10);
+            if(spTempo->value() <= spTempo->maximum() - TEMPO_STEP) {
+                spTempo->setValue(spTempo->value() + TEMPO_STEP);
                 return true;
             }
         }
 
         if(keyEvent->key() == keyDownTempo) {
-            if(spTempo->value() > 10) {
-                spTempo->setValue(spTempo->value() - 10);
+            if(spTempo->value() > TEMPO_STEP) {
+                spTempo->setValue(spTempo->value() - TEMPO_STEP);
                 return true;
             }
         }
@@ -206,7 +221,7 @@ void CMainWindow::onRealTimeTimer(void) {
     min = realTime / 60;
 
     if(sec == 0 && min != 0 && min <= 20 && cbSoundEMinute->isChecked()) {
-        speechPlayer->setMedia(QUrl(QString("qrc:/qtdrum/resources/sounds/%1/%2.ogg").arg(language).arg(min)));
+        speechPlayer->setSource(QUrl(QString("qrc:/qtdrum/resources/sounds/%1/%2.ogg").arg(language).arg(min)));
         speechPlayer->play();
     }
 
@@ -448,8 +463,7 @@ QFont CMainWindow::getFont(QString resourceName) {
 }
 
 bool CMainWindow::startPOSIXTimer(int intervalMS) {
-    long intervalNS = (static_cast<long>(intervalMS)) * 1000000L;
-    struct itimerspec itimer = { { 0,  intervalNS }, { 0, intervalNS } };
+    struct itimerspec itimer = intervalToItimerspec(intervalMS);
     struct sigevent sigev;
 
     memset (&sigev, 0, sizeof (struct sigevent));
@@ -472,8 +486,7 @@ void CMainWindow::stopPOSIXTimer(void) {
 }
 
 bool CMainWindow::setPOSIXTimerTime(int intervalMS) {
-    long intervalNS = (static_cast<long>(intervalMS)) * 1000000L;
-    struct itimerspec itimer = { { 0,  intervalNS }, { 0, intervalNS } };
+    struct itimerspec itimer = intervalToItimerspec(intervalMS);
 
     if(timer_settime (posixTimer, 0, &itimer, nullptr) == 0) {
         return true;

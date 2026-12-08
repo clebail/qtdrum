@@ -5,8 +5,8 @@
 #include <QTimer>
 #include <QSettings>
 #include <QMediaPlayer>
+#include <QAudioOutput>
 #include <QMenu>
-#include <QSound>
 #include <time.h>
 #include <signal.h>
 #include <unistd.h>
@@ -66,6 +66,7 @@ private:
     timer_t posixTimer;
     QSettings *settings;
     QMediaPlayer *speechPlayer;
+    QAudioOutput *speechOutput;
     QAction *actMute;
     QMenu *popupMenu;
     SPad *currentPad2Mute;

@@ -122,7 +122,8 @@ void CDrumWidget::paintEvent(QPaintEvent *event) {
 }
 
 void CDrumWidget::mouseReleaseEvent(QMouseEvent *event) {
-    int x = event->x(), y = event->y();
+    QPoint pos = event->position().toPoint();
+    int x = pos.x(), y = pos.y();
     int titleWidth = rect().width() - nbTemps * TEMPS_WIDTH;
 
     if(x > titleWidth && y > TEMPS_HEIGHT && y < pads.length() * TEMPS_HEIGHT + TEMPS_HEIGHT + 1) {
@@ -144,7 +145,7 @@ void CDrumWidget::mouseReleaseEvent(QMouseEvent *event) {
 }
 
 void CDrumWidget::mouseMoveEvent(QMouseEvent *event) {
-    int newLineOver = qMin(qMax((event->y() - TEMPS_HEIGHT) / TEMPS_HEIGHT, 0), pads.size() - 1);
+    int newLineOver = qMin(qMax((event->position().toPoint().y() - TEMPS_HEIGHT) / TEMPS_HEIGHT, 0), pads.size() - 1);
 
 
     if(curLineOver != newLineOver) {

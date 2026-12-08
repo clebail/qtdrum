@@ -6,7 +6,7 @@
 COptionsDialog::COptionsDialog(QWidget *parent) : QDialog(parent) {
     setupUi(this);
 
-    QMetaObject mo = QObject::staticQtMetaObject;
+    const QMetaObject &mo = Qt::staticMetaObject;
     int index = mo.indexOfEnumerator("Key");
     if(index != -1) {
         QMetaEnum me = mo.enumerator(index);
@@ -14,10 +14,12 @@ COptionsDialog::COptionsDialog(QWidget *parent) : QDialog(parent) {
         cbButtonPlayStop->clear();
         cbButtonUpTempo->clear();
         cbButtonDownTempo->clear();
+        cbReset->clear();
         for(int i=0;i<me.keyCount();i++) {
             cbButtonPlayStop->addItem(QString(me.key(i)), QVariant(me.value(i)));
             cbButtonUpTempo->addItem(QString(me.key(i)), QVariant(me.value(i)));
             cbButtonDownTempo->addItem(QString(me.key(i)), QVariant(me.value(i)));
+            cbReset->addItem(QString(me.key(i)), QVariant(me.value(i)));
         }
     }
 }
