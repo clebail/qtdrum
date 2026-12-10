@@ -1,4 +1,5 @@
 #include <QtDebug>
+#include <QApplication>
 #include <QFontDatabase>
 #include <QMessageBox>
 #include <QCloseEvent>
@@ -12,6 +13,7 @@
 #include "CDrumKit.h"
 #include "COptionsDialog.h"
 #include "CTheme.h"
+#include "CNoteDetector.h"
 
 #define ONE_MINUTE              (static_cast<int>(60000))
 #define ONE_SECOND              (static_cast<int>(1000))
@@ -156,10 +158,19 @@ CMainWindow::CMainWindow(QWidget *parent) : QMainWindow(parent) {
     popupMenu->addAction(actMute);
     currentPad2Mute = nullptr;
 
+    micHolding = false;
+    optionsOpen = false;
+    noteDetector = new CNoteDetector(this);
+    connect(noteDetector, &CNoteDetector::noteDetected, this, &CMainWindow::onMicNoteDetected);
+    connect(noteDetector, &CNoteDetector::error, this, &CMainWindow::onMicError);
+    updateMicStartLabel();
+    cbMicStart->setChecked(settings->value("micStartEnabled", false).toBool());
+
     qApp->installEventFilter(this);
 }
 
 CMainWindow::~CMainWindow() {
+    noteDetector->stop();
     settings->sync();
 
     for(int i=0;i<pads.length();i++) {
@@ -175,7 +186,8 @@ bool CMainWindow::eventFilter(QObject *object, QEvent *event) {
     int keyDownTempo = settings->value("downTempoButton", Qt::Key_Minus).toInt();
     int keyReset = settings->value("resetButton", Qt::Key_0).toInt();
 
-    if(event->type() == QEvent::KeyPress) {
+    // Pas de raccourcis globaux quand un dialogue est ouvert (ex : saisie d'une touche dans Options).
+    if(event->type() == QEvent::KeyPress && QApplication::activeModalWidget() == nullptr) {
         QKeyEvent *keyEvent = static_cast<QKeyEvent *>(event);
 
 
@@ -325,6 +337,16 @@ void CMainWindow::on_actOptions_triggered(bool) {
     optionsDialog->setUpTempoButton(settings->value("upTempoButton", Qt::Key_Plus).toInt());
     optionsDialog->setDownTempoButton(settings->value("downTempoButton", Qt::Key_Minus).toInt());
     optionsDialog->setResetButton(settings->value("resetButton", Qt::Key_0).toInt());
+    optionsDialog->setMicDevice(settings->value("micInputDevice").toByteArray());
+    optionsDialog->setMicNote(settings->value("micNote", 4).toInt());
+    optionsDialog->setMicOctave(settings->value("micOctave", -1).toInt());
+    optionsDialog->setMicThreshold(settings->value("micThreshold", -40).toInt());
+    optionsDialog->setMicHold(settings->value("micHold", 80).toInt());
+
+    // Le dialogue a sa propre écoute (aperçu) : on libère le micro pendant ce temps.
+    optionsOpen = true;
+    updateMicListening();
+    optionsDialog->setMicStartEnabled(cbMicStart->isChecked());
 
     if(optionsDialog->exec() == QDialog::Accepted) {
         settings->setValue("playStopButton", optionsDialog->getPlayStopButton());
@@ -332,9 +354,19 @@ void CMainWindow::on_actOptions_triggered(bool) {
         settings->setValue("upTempoButton", optionsDialog->getUpTempoButton());
         settings->setValue("downTempoButton", optionsDialog->getDownTempoButton());
         settings->setValue("resetButton", optionsDialog->getResetButton());
+        settings->setValue("micInputDevice", optionsDialog->getMicDevice());
+        settings->setValue("micNote", optionsDialog->getMicNote());
+        settings->setValue("micOctave", optionsDialog->getMicOctave());
+        settings->setValue("micThreshold", optionsDialog->getMicThreshold());
+        settings->setValue("micHold", optionsDialog->getMicHold());
+        updateMicStartLabel();
+        cbMicStart->setChecked(optionsDialog->getMicStartEnabled());
     }
 
     delete optionsDialog;
+
+    optionsOpen = false;
+    updateMicListening();
 }
 
 void CMainWindow::on_drumWidget_edit(const SPad&, const QByteArray&, int) {
@@ -590,6 +622,8 @@ void CMainWindow::pause(void) {
     stopPOSIXTimer();
 
     drumWidget->setCurTemps(-1);
+
+    updateMicListening();
 }
 
 void CMainWindow::play(void) {
@@ -608,9 +642,62 @@ void CMainWindow::play(void) {
 
     updatePlayIcon(true);
 
+    updateMicListening();
+
     startPOSIXTimer(ONE_MINUTE / spTempo->value() / timerParams.nbDiv);
 
     realTimeTimer->start();
 }
 
+void CMainWindow::on_cbMicStart_toggled(bool checked) {
+    settings->setValue("micStartEnabled", checked);
+    updateMicListening();
+}
 
+void CMainWindow::updateMicListening(void) {
+    micHolding = false;
+
+    // On n'écoute qu'à l'arrêt : une fois lancé, la batterie ne doit pas se redéclencher.
+    if(cbMicStart->isChecked() && !playing && !optionsOpen) {
+        if(!noteDetector->isRunning()) {
+            noteDetector->setThreshold(settings->value("micThreshold", -40).toInt());
+            noteDetector->start(settings->value("micInputDevice").toByteArray());
+        }
+    }else {
+        noteDetector->stop();
+    }
+}
+
+void CMainWindow::updateMicStartLabel(void) {
+    int note = settings->value("micNote", 4).toInt();
+    int octave = settings->value("micOctave", -1).toInt();
+    QString noteName = (octave == -1 ? CNoteDetector::pitchClassName(note) : CNoteDetector::noteName((octave + 1) * 12 + note));
+
+    cbMicStart->setText(tr("Mic start (%1)").arg(noteName));
+    cbMicStart->setToolTip(tr("Start playing when %1 is heard on the microphone").arg(noteName));
+}
+
+void CMainWindow::onMicNoteDetected(int midiNote, double) {
+    int note = settings->value("micNote", 4).toInt();
+    int octave = settings->value("micOctave", -1).toInt();
+    bool match = midiNote >= 0 && midiNote % 12 == note && (octave == -1 || midiNote / 12 - 1 == octave);
+
+    if(playing || !match) {
+        micHolding = false;
+        return;
+    }
+
+    // La note doit être tenue un minimum de temps pour éviter les faux départs.
+    if(!micHolding) {
+        micHolding = true;
+        micHoldTimer.start();
+    }else if(micHoldTimer.elapsed() >= settings->value("micHold", 80).toInt()) {
+        micHolding = false;
+        on_pbPlayPause_clicked();
+    }
+}
+
+void CMainWindow::onMicError(const QString &message) {
+    cbMicStart->setChecked(false);
+    QMessageBox::warning(this, tr("Microphone"), message);
+}

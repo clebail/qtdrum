@@ -21,6 +21,7 @@ So `qtdrum` was born: a featherweight loop sequencer that fires MIDI notes at yo
 - 🗣️ **Spoken bar count** — a human voice counts every minute up to 20 so you never lose track (and yes, you can shut it up).
 - 🤫 **Smart muting** — silence *X measures out of N* on a loop. Perfect for practicing those "leave space for the singer" moments.
 - 🦶 **Footswitch-friendly** — start/stop with a single key (defaults to `B`) so your hands stay on the guitar. Bump the tempo up/down or reset on the fly too.
+- 🎤 **Start on a note** — arm it, play the chosen note on your guitar (or sing it), and the drums kick in. Note, octave (or any octave), audio input, sensitivity and hold time are all set from the Options dialog, with a live "what I hear" meter and a *Learn* button. Toggle it with the **Mic start** checkbox.
 - ⏱️ **POSIX timers under the hood** — tight, drift-resistant timing instead of flaky GUI timers.
 - 💾 **Save & load your grooves** — store your patterns as plain-text `.qdr` files and bring them back any time.
 
@@ -97,10 +98,26 @@ Then launch `qtdrum` and pick the FluidSynth port. If no MIDI port is available,
 | `-`   | Tempo down (-5 BPM) |
 | `0`   | Reset the loop      |
 
-All remappable from the Options dialog — set it up for your trusty footswitch.
+All remappable from the Options dialog — click a field and press the key (or your trusty footswitch).
+
+No footswitch? Build one: [`arduino/`](arduino/README.md) has a 4-button **Bluetooth pedal** for an ESP32-C3 SuperMini (a few euros), seen by the computer as a keyboard.
+
+## 🎤 Start on a microphone note
+
+Tick **Mic start** in the main window (or the *Start on microphone note* group in Options): while stopped, qtdrum listens to the selected audio input and starts the loop as soon as it hears the configured note for the hold time (80 ms by default). It stops listening while playing, so the drums can't re-trigger it, and listens again once you hit stop.
+
+- **Open string** — pick a guitar (standard tuning) or bass open string in one click; it fills in the note and octave below.
+- **Start note / octave** — e.g. `E` + `2` for the low E string, or *Any octave* to accept every E. Hit a note and press *Learn* to pick it up.
+- **Sensitivity threshold** — anything quieter (in dBFS) is ignored; watch the level bar (it turns green above the threshold) and click or drag on it to set the threshold just above the room noise.
+- **Hold time** — how long the note must ring before starting, to avoid false starts.
+
+Pitch is detected with the YIN algorithm, from about 40 Hz (low E of a bass) to 1.5 kHz. On macOS the system asks for microphone access the first time.
 
 ## 📜 What's new
 
+- 🎤 **Start on a microphone note** — the loop starts when you play a configurable note; can be switched on and off.
+- 🦶 **DIY Bluetooth pedal** — ESP32-C3 SuperMini sketch and wiring in `arduino/`.
+- 🪟 **Redesigned Options dialog** — press the key to assign a shortcut, open-string presets, and a level meter you click to set the threshold.
 - 🍎 **macOS support** — GCD timer instead of POSIX timers, Homebrew RtMidi via `pkg-config`, `.app` bundle with its own icon, CoreAudio/CoreMIDI FluidSynth script.
 - 🚀 **Ported to Qt6** — builds with `qmake6`; the spoken bar count now plays through `QAudioOutput`.
 - 🐢 **Slow tempos fixed** — the beat no longer refuses to start at 60 BPM or below with one subdivision per beat.

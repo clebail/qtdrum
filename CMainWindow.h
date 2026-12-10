@@ -7,6 +7,7 @@
 #include <QMediaPlayer>
 #include <QAudioOutput>
 #include <QMenu>
+#include <QElapsedTimer>
 #include <time.h>
 #include <signal.h>
 #include <unistd.h>
@@ -14,6 +15,8 @@
 #include <dispatch/dispatch.h>
 #endif
 #include "ui_CMainWindow.h"
+
+class CNoteDetector;
 
 class CTimerParams : public QObject {
     Q_OBJECT
@@ -54,6 +57,9 @@ private slots:
     void on_drumWidget_mute(SPad *, const QPoint &);
     void onMute(void);
     void applyTheme(void);
+    void on_cbMicStart_toggled(bool);
+    void onMicNoteDetected(int midiNote, double frequency);
+    void onMicError(const QString &message);
 protected:
     virtual void closeEvent(QCloseEvent *event);
 private:
@@ -76,6 +82,10 @@ private:
     QAction *actMute;
     QMenu *popupMenu;
     SPad *currentPad2Mute;
+    CNoteDetector *noteDetector;
+    QElapsedTimer micHoldTimer;
+    bool micHolding;
+    bool optionsOpen;
 
     void initDrumKit(void);
     void setOpenFileName(QString openFileName, QString fullOpenFileName);
@@ -90,6 +100,8 @@ private:
     void updatePlayIcon(bool running);
     void pause(void);
     void play(void);
+    void updateMicListening(void);
+    void updateMicStartLabel(void);
 };
 
 #endif // CMAINWINDOW_H

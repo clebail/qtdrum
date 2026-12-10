@@ -16,6 +16,8 @@ macx {
     CONFIG += link_pkgconfig sdk_no_version_check
     PKGCONFIG += rtmidi
     ICON = resources/images/qtdrum.icns
+    # Info.plist avec NSMicrophoneUsageDescription (démarrage sur note captée au micro)
+    QMAKE_INFO_PLIST = Info.plist
     QMAKE_TARGET_BUNDLE_PREFIX = fr.clebail
 } else:unix {
     INCLUDEPATH += /usr/include/rtmidi /usr/include/alsa
@@ -28,7 +30,9 @@ SOURCES += main.cpp\
     CDrumKit.cpp \
    	CSevenSeg.cpp \
 	CTimeAffich.cpp \ 
-    COptionsDialog.cpp
+    COptionsDialog.cpp \
+    CNoteDetector.cpp \
+    CLevelMeter.cpp
 
 
 HEADERS  += CMainWindow.h \
@@ -37,7 +41,9 @@ HEADERS  += CMainWindow.h \
     CSevenSeg.h \
 	CTimeAffich.h \
     COptionsDialog.h \
-    CTheme.h
+    CTheme.h \
+    CNoteDetector.h \
+    CLevelMeter.h
 
 FORMS    += CMainWindow.ui \
     COptionsDialog.ui

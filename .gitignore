@@ -9,3 +9,5 @@ qtdrum
 .qmake.stash
 *.app
 qmake_qmake_*.qrc
+*_plugin_import.cpp
+.DS_Store

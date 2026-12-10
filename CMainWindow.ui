@@ -166,6 +166,13 @@
         </widget>
        </item>
        <item>
+        <widget class="QCheckBox" name="cbMicStart">
+         <property name="text">
+          <string>Mic start</string>
+         </property>
+        </widget>
+       </item>
+       <item>
         <widget class="QWidget" name="widget" native="true">
          <layout class="QHBoxLayout" name="horizontalLayout_2">
           <property name="spacing">
