@@ -1,9 +1,0 @@
-{
-  "additionalFiles": "",
-  "compiler.optimization_flags": "-Os",
-  "customBuildProperties": "",
-  "fqbn": "esp32:esp32:esp32c3:CDCOnBoot=cdc",
-  "hardwareFolders": "/Users/corentin/Library/Arduino15/packages/esp32/hardware/esp32/4.0.0,/Users/corentin/Library/Arduino15/packages/esp32/hardware/esp32/4.0.0",
-  "otherLibrariesFolders": "/Users/corentin/Documents/Arduino/libraries",
-  "sketchLocation": "/Users/corentin/perso/qtdrum/arduino/qtdrum_pedal"
-}
