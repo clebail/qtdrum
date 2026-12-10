@@ -63,6 +63,16 @@ The serial monitor (115200 baud) prints each pedal press, handy to check the wir
 
 Each press sends a short key tap, even if you keep your foot down, so the computer never auto-repeats it.
 
+## 🩺 Troubleshooting
+
+The serial monitor (115200 baud) tells you what's going on: the Bluetooth address in use, how many computers are remembered, each connection / disconnection (with its reason code) and the pairing result.
+
+- **Pairing fails, or the pedal connects but no key gets through**: in the computer's Bluetooth settings, *forget* **qtdrum pedal**, then pair again. Pairing succeeded when the monitor shows `Appairage réussi (chiffré : 1, mémorisé : 1)`.
+- **The computer still won't pair after forgetting it** (macOS sometimes keeps stale keys for an address): change `ADDRESS_VARIANT` at the top of the sketch (any other value, e.g. `0x06`) and upload again. The pedal gets a new Bluetooth address and the computer sees it as a brand-new device.
+- **It doesn't reconnect on its own**: that means the pairing wasn't remembered (`mémorisé : 0`). Forget the device and pair again.
+
+Why *Secure Connections* is off: macOS refuses to pair an ESP32-C3 keyboard with LE Secure Connections enabled (Android accepts it). The pedal uses legacy pairing without a PIN instead (there's no screen or keypad to type one anyway).
+
 ## 🔧 Customising
 
 Everything is in the `pedals[]` table at the top of the sketch: change a GPIO, a key, or add/remove pedals (up to the free GPIOs: 0, 1, 3–7, 10, 20, 21).
