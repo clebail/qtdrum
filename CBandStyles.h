@@ -10,6 +10,14 @@ typedef struct _SFeel {
     int swing16;            // Retard des doubles croches faibles, pour les styles binaires qui balancent
 }SFeel;
 
+// Jeu du clavier
+typedef struct _SKeysFeel {
+    bool rich;              // Neuvièmes et treizièmes ajoutées aux accords de septième
+    double arpeggio;        // Probabilité, par phrase, d'égrener les accords tenus
+    double grace;           // Probabilité d'attaquer un accord en glissant du demi-ton inférieur
+    double lick;            // Probabilité d'une petite phrase en fin de carrure
+}SKeysFeel;
+
 typedef struct _SDrumLine {
     int note;
     const char *steps;
@@ -33,6 +41,7 @@ typedef struct _SBandStyle {
     bool walking;
     int bassProgram, keysProgram;
     SFeel feel;
+    SKeysFeel keysFeel;
     QVector<SDrumLine> drumsA, drumsB, fill;
     QVector<const char *> bass;
     QVector<const char *> keysA, keysB;

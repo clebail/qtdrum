@@ -37,7 +37,10 @@ private:
     QVector<CChord> chords;
     QVector<int> beatChord;     // Indice de l'accord pour chaque temps, décompte exclu
     QVector<int> voicing;
-    int voicingChord, heldChord;
+    int voicingChord;
+    int topNote;                // Note du haut du dernier accord : elle dessine une ligne
+    bool arpeggiate;
+    const CGrooveBar *drummerBar;
     double swing;               // Place de la croche faible dans le temps, en ternaire
     QVector<double> intensity;  // Énergie de chaque mesure, de 0 à 1
     QVector<double> drift[bpNbPart];
@@ -54,7 +57,12 @@ private:
     void add(EBandPart part, int tick, int length, int note, int velocity);
     int nextChange(int beat) const;
     int bassRoot(int chord) const;
+    int keysNinth(int chord) const;
+    void chooseVoicing(int chord);
+    void playVoicing(int tick, int length, int transpose, int velocity);
     void addKeys(int tick, int length, int chord, int velocity);
+    void addLick(int bar);
+    bool answerDrummer(int bar);
     void chooseTake(int tempo);
     void generateGroove(int bar, int sectionBar, bool sectionB, int fill, bool crash);
     void addFill(int bar, int fillStart);

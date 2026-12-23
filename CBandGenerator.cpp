@@ -7,8 +7,10 @@
 #define BASS_LOWEST             28
 #define BASS_HIGHEST            50
 #define BASS_CENTER             37
-#define KEYS_LOWEST             50
-#define KEYS_CENTER             61
+#define LEFT_LOWEST             48
+#define RIGHT_LOWEST            59
+#define RIGHT_HIGHEST           76
+#define KEYS_TOP                69
 #define CRASH                   49
 #define COUNT_NOTE              42
 #define FILL_EVERY              8
@@ -125,7 +127,10 @@ SBandSong CBandGenerator::generate(const CChordGrid& grid, int nbChorus, int tem
     beatChord.clear();
     voicing.clear();
     keysPhrase.clear();
-    voicingChord = heldChord = breakBar = -1;
+    voicingChord = breakBar = -1;
+    topNote = KEYS_TOP;
+    arpeggiate = false;
+    drummerBar = nullptr;
 
     if(nbBars == 0) {
         return song;
@@ -212,6 +217,7 @@ SBandSong CBandGenerator::generate(const CChordGrid& grid, int nbChorus, int tem
 
         song.bars.append(index);
         crash = crash && (index == 0 || chance(intensity[bar]));
+        drummerBar = nullptr;
         if(take != nullptr && bar != breakBar) {
             generateGroove(bar, sectionBar, sectionB || lastChorus, fill, crash);
         }else {
@@ -281,6 +287,7 @@ void CBandGenerator::generateGroove(int bar, int sectionBar, bool sectionB, int 
         end = fill == 1 ? TICKS_PER_BAR - TICKS_PER_BEAT : TICKS_PER_BAR / 2;
     }
 
+    drummerBar = hits;
     for(const SGrooveHit& hit : *hits) {
         if(crash && hit.tick < TICKS_PER_BEAT / 8 && (hit.note == CRASH || hit.note == 57)) {
             crash = false;
@@ -516,76 +523,230 @@ void CBandGenerator::generateWalking(int nbBeats) {
     }
 }
 
-// Choisit le renversement le plus proche de l'accord précédent, sans la fondamentale quand la basse suffit
-void CBandGenerator::addKeys(int tick, int length, int chord, int velocity) {
-    if(chords[chord].noChord) {
-        return;
+// Neuvième à ajouter à un accord de septième, 0 si elle jurerait avec les accords voisins
+int CBandGenerator::keysNinth(int chord) const {
+    const CChord& current = chords[chord];
+    const CChord& next = chords[qMin(chord + 1, static_cast<int>(chords.size()) - 1)];
+    bool dominant = current.intervals == QVector<int>({0, 4, 7, 10});
+
+    if(!style.keysFeel.rich || (!dominant && current.intervals != QVector<int>({0, 3, 7, 10}) && current.intervals != QVector<int>({0, 4, 7, 11}))) {
+        return 0;
     }
 
-    if(chord != voicingChord) {
-        // Le même accord redemandé : il faut un autre renversement
-        int lastVoiced = voicing.isEmpty() ? -1 : heldChord;
-        QVector<int> tones = chords[chord].intervals, best;
-        int bestCost = 0;
+    // Une dominante qui résout sur un accord mineur appelle la neuvième bémol
+    if(dominant && !next.noChord && next.intervals.contains(3) && (next.root - current.root + 12) % 12 == 5) {
+        return 13;
+    }
 
-        if(tones.size() > 3) tones.removeAll(0);
-        if(tones.size() > 3) tones.removeAll(7);
+    for(int c=qMax(0, chord-1);c<=qMin(chord+1, static_cast<int>(chords.size())-1);c++) {
+        if(c != chord && !chords[c].noChord && chords[c].intervals.contains((current.root + 13 - chords[c].root) % 12)) {
+            return 0;
+        }
+    }
 
-        for(int first=0;first<tones.size();first++) {
-            for(int low=KEYS_LOWEST;low<KEYS_LOWEST+12;low++) {
-                QVector<int> notes;
-                int cost = 0, sum = 0;
+    return 14;
+}
 
-                if(low % 12 != (chords[chord].root + tones[first]) % 12) {
-                    continue;
-                }
-                notes.append(low);
-                for(int t=1;t<tones.size();t++) {
-                    int pc = (chords[chord].root + tones[(first + t) % tones.size()]) % 12;
-                    int note = notes.last() + 1;
+// Main gauche : tierce et septième. Main droite : les couleurs, avec une note du haut qui avance par petits pas.
+void CBandGenerator::chooseVoicing(int chord) {
+    const CChord& current = chords[chord];
+    int third = current.degree('3'), fifth = current.degree('5'), ninth = keysNinth(chord);
+    bool seventh = current.intervals.size() > 3;
+    QVector<int> left, right, best;
+    int bestCost = 0;
 
-                    while(note % 12 != pc) {
-                        note++;
-                    }
-                    notes.append(note);
-                }
+    if(seventh) {
+        left = {third, current.degree('7')};
+        right = {ninth != 0 ? ninth : 0, fifth, third};
+        if(ninth == 14 && third == 4 && left[1] == 10 && chance(0.5)) {
+            right[1] = 21;
+        }
+        for(int interval : current.intervals) {
+            if(interval > 12) {
+                right[0] = interval;
+            }
+        }
+    }else {
+        left = {0, fifth};
+        right = {0, third, fifth};
+        for(int interval : current.intervals) {
+            if(interval > 12) {
+                right.append(interval);
+            }
+        }
+    }
 
-                for(int n=0;n<notes.size();n++) {
-                    sum += notes[n];
-                    if(!voicing.isEmpty()) {
-                        cost += 2 * abs(notes[n] - voicing[qMin(n, static_cast<int>(voicing.size()) - 1)]);
-                    }
-                }
-                if(chord == lastVoiced && notes == voicing) {
-                    cost += 1000;
-                }
-                cost += abs(sum / static_cast<int>(notes.size()) - KEYS_CENTER);
-                cost += qMax(0, notes.last() - notes.first() - 14) * 2;
+    // La note du haut vise un pas de deux à quatre demi-tons, en revenant vers son registre
+    int wanted = topNote + (2 + pick(3)) * (chance(0.5 + (KEYS_TOP - topNote) * 0.08) ? 1 : -1);
+    QVector<int> pitches;
+    for(int note=RIGHT_LOWEST;note<=RIGHT_HIGHEST;note++) {
+        for(int interval : right) {
+            if((current.root + interval) % 12 == note % 12 && !pitches.contains(note)) {
+                pitches.append(note);
+            }
+        }
+    }
 
+    for(int a=0;a<pitches.size();a++) {
+        for(int b=a+1;b<pitches.size();b++) {
+            for(int c=b+1;c<pitches.size();c++) {
+                int low = pitches[a], middle = pitches[b], top = pitches[c];
+                int cost = 3 * abs(top - wanted) + (top == topNote ? 5 : 0) + qMax(0, top - low - 10) * 4;
+
+                if(low % 12 == middle % 12 || middle % 12 == top % 12 || low % 12 == top % 12) cost += 8;
+                if(top - middle == 1) cost += 12;
+                if(middle - low == 1) cost += 4;
                 if(best.isEmpty() || cost < bestCost) {
-                    best = notes;
+                    best = {low, middle, top};
                     bestCost = cost;
                 }
             }
         }
-        voicing = best;
-        voicingChord = heldChord = chord;
     }
 
-    // Les doigts ne tombent pas tous ensemble, et la note du haut ressort
+    voicing.clear();
+    for(int i=0;i<left.size();i++) {
+        int note = LEFT_LOWEST + (current.root + left[i] - LEFT_LOWEST % 12 + 12) % 12;
+
+        if(!best.contains(note)) {
+            voicing.append(note);
+        }
+    }
+    voicing += best;
+    std::sort(voicing.begin(), voicing.end());
+    if(!best.isEmpty()) {
+        topNote = best.last();
+    }
+    voicingChord = chord;
+}
+
+// Les doigts ne tombent pas tous ensemble, et la note du haut ressort
+void CBandGenerator::playVoicing(int tick, int length, int transpose, int velocity) {
     int spread = 0;
+
     for(int i=0;i<voicing.size();i++) {
-        add(bpKeys, tick, length, voicing[i], velocity + (i == voicing.size() - 1 ? 7 : -3));
-        if(!song.notes.isEmpty() && song.notes.last().part == bpKeys) {
+        int before = static_cast<int>(song.notes.size());
+
+        add(bpKeys, tick, length, voicing[i] + transpose, velocity + (i == voicing.size() - 1 ? 9 : voicing[i] < RIGHT_LOWEST ? -10 : -4));
+        if(song.notes.size() > before) {
             song.notes.last().tick += spread;
         }
-        spread += 2 + pick(6);
+        spread += 1 + pick(6);
     }
+}
+
+void CBandGenerator::addKeys(int tick, int length, int chord, int velocity) {
+    int beat = tick / TICKS_PER_BEAT, bar = tick / TICKS_PER_BAR;
+
+    if(chords[chord].noChord) {
+        return;
+    }
+    if(chord != voicingChord || voicing.isEmpty()) {
+        chooseVoicing(chord);
+    }
+
+    if(arpeggiate && length > TICKS_PER_BEAT && bar < intensity.size() - 1) {
+        // La main gauche tient, la droite égrène en croches
+        const int eighth = TICKS_PER_BEAT / 2;
+        int split = qMin(2, static_cast<int>(voicing.size()) - 1), nbRight = static_cast<int>(voicing.size()) - split;
+        int shape = pick(2), index = 0;
+
+        for(int i=0;i<split;i++) {
+            add(bpKeys, tick, length, voicing[i], velocity - 6);
+        }
+        for(int offset=0;offset+eighth/2<length;offset+=eighth,index++) {
+            int turn = nbRight < 2 ? 0 : index % (2 * nbRight - 2);
+            int finger = turn < nbRight ? turn : 2 * nbRight - 2 - turn;
+
+            if(offset != 0 || shape == 0) {
+                add(bpKeys, tick + offset, qMin(length - offset, TICKS_PER_BEAT * 2), voicing[split + finger], velocity - 8 + (finger == nbRight - 1 ? 8 : 0));
+            }
+        }
+        return;
+    }
+
+    if(bar != breakBar && tick >= TICKS_PER_BEAT && chance(style.keysFeel.grace)) {
+        const int early = TICKS_PER_BEAT / 8;
+
+        playVoicing(tick - early, early - 12, -1, velocity - 26);
+    }
+
+    // Un accord bref n'a jamais tout à fait la même longueur
+    if(length <= TICKS_PER_BEAT / 3) {
+        length = qRound(length * (0.7 + 0.08 * pick(10)));
+    }
+    playVoicing(tick, length, 0, velocity + (beat % 2 == 1 ? 4 : 0));
+}
+
+// Petite phrase à la main droite sur les deux derniers temps, vers l'accord suivant
+void CBandGenerator::addLick(int bar) {
+    int beat = bar * BEATS_PER_BAR + 2, chord = beatChord[beat], next = beatChord[beat + 2];
+    int step = style.triplet ? TICKS_PER_BEAT * 2 / 3 : TICKS_PER_BEAT / 2;
+    int direction = topNote > KEYS_TOP ? -1 : 1, note = topNote;
+    const int nbNotes = 3 + pick(2);
+
+    for(int i=0;i<nbNotes;i++) {
+        int current = beatChord[beat + i / 2];
+        QVector<int> scale = chords[current].intervals.contains(3) ? QVector<int>({0, 3, 5, 7, 10})
+                           : chords[current].intervals.contains(10) ? QVector<int>({0, 3, 4, 7, 9, 10}) : QVector<int>({0, 2, 4, 7, 9});
+
+        if(chords[current].noChord || chords[chord].noChord || chords[next].noChord) {
+            return;
+        }
+        do {
+            note += direction;
+        }while(!scale.contains((note - chords[current].root + 120) % 12));
+
+        if(note > RIGHT_HIGHEST + 3 || note < RIGHT_LOWEST) {
+            return;
+        }
+
+        add(bpKeys, (beat + i / 2) * TICKS_PER_BEAT + (i % 2) * step, i % 2 == 0 ? step - 20 : TICKS_PER_BEAT - step, note, 70 + (i % 2 == 1 ? 8 : 0));
+        if(chance(0.25)) {
+            direction = -direction;
+        }
+    }
+    topNote = note;
+}
+
+// En jazz, le piano reprend les accents que le batteur place entre les temps
+bool CBandGenerator::answerDrummer(int bar) {
+    int last = -TICKS_PER_BEAT, count = 0;
+
+    if(drummerBar == nullptr) {
+        return false;
+    }
+
+    for(const SGrooveHit& hit : *drummerBar) {
+        int beat = qMax(0, hit.tick) / TICKS_PER_BEAT;
+        int third = qRound((qMax(0, hit.tick) % TICKS_PER_BEAT) * 3.0 / TICKS_PER_BEAT);
+
+        if((hit.note != SNARE && hit.note != KICK) || hit.velocity < 45 || count == 3) {
+            continue;
+        }
+        if(third == 3) {
+            third = 0;
+            beat++;
+        }
+
+        int tick = beat * TICKS_PER_BEAT + third * TICKS_PER_BEAT / 3;
+        if(tick >= TICKS_PER_BAR || tick - last < TICKS_PER_BEAT * 2 / 3 || third == 1) {
+            continue;
+        }
+
+        // Sur la dernière croche d'un temps, on joue déjà l'accord qui arrive
+        int global = bar * BEATS_PER_BAR + beat;
+        addKeys(bar * TICKS_PER_BAR + tick, chance(0.6) ? TICKS_PER_BEAT / 3 : TICKS_PER_BEAT, beatChord[third == 2 ? global + 1 : global], 60 + hit.velocity / 4);
+        last = tick;
+        count++;
+    }
+
+    return count != 0;
 }
 
 void CBandGenerator::generateKeys(int bar, bool sectionB) {
     const QVector<const char *>& patterns = sectionB ? style.keysB : style.keysA;
-    int inPhrase = bar % PHRASE_BARS;
+    int inPhrase = bar % PHRASE_BARS, limit = (bar + 1) * TICKS_PER_BAR;
 
     // Une idée de deux mesures, répétée puis variée : ça s'écoute mieux qu'un tirage à chaque mesure
     if(inPhrase == 0 || keysPhrase.size() != PHRASE_BARS) {
@@ -594,6 +755,7 @@ void CBandGenerator::generateKeys(int bar, bool sectionB) {
         const char *second = other[pick(static_cast<int>(other.size()))];
 
         keysPhrase = {first, second, first, other[pick(static_cast<int>(other.size()))]};
+        arpeggiate = chance(style.keysFeel.arpeggio);
     }
 
     // Le pianiste de jazz laisse parfois de l'air
@@ -601,9 +763,12 @@ void CBandGenerator::generateKeys(int bar, bool sectionB) {
         return;
     }
 
-    // Sur un accord qui dure, on change de renversement
-    if(!isChange(bar * BEATS_PER_BAR) && chance(0.4)) {
-        voicingChord = -1;
+    if(style.walking && bar != breakBar && chance(0.45) && answerDrummer(bar)) {
+        return;
+    }
+
+    if(inPhrase == PHRASE_BARS - 1 && bar != breakBar && chance(style.keysFeel.lick)) {
+        limit -= 2 * TICKS_PER_BEAT;
     }
 
     const char *steps = keysPhrase[inPhrase];
@@ -614,7 +779,7 @@ void CBandGenerator::generateKeys(int bar, bool sectionB) {
         char code = steps[step];
         int tick = bar * TICKS_PER_BAR + step * stepTicks, end = tick + stepTicks;
 
-        if(code == '.' || code == '-') {
+        if(code == '.' || code == '-' || tick >= limit) {
             continue;
         }
         for(int s=step+1;s<nbSteps && steps[s] == '-';s++) {
@@ -626,13 +791,22 @@ void CBandGenerator::generateKeys(int bar, bool sectionB) {
             continue;
         }
 
+        end = qMin(end, limit);
         while(tick < end) {
             int beat = tick / TICKS_PER_BEAT;
             int stop = qMin(end, nextChange(beat) * TICKS_PER_BEAT);
 
+            // Quand l'accord dure, la main se déplace d'une attaque à l'autre
+            if(beatChord[beat] == voicingChord && chance(0.35)) {
+                voicingChord = -1;
+            }
             addKeys(tick, stop - tick - stepTicks / 8, beatChord[beat], code == 'X' ? 92 : 76);
             tick = stop;
         }
+    }
+
+    if(limit < (bar + 1) * TICKS_PER_BAR) {
+        addLick(bar);
     }
 }
 
