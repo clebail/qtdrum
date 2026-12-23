@@ -40,7 +40,11 @@ Gm7 | C7 | F7 D7 | Gm7 C7
 - **Styles**: jazz swing, blues shuffle, bossa nova, rock, pop ballad, funk, reggae, country. All in 4/4.
 - Chords are saved in the `.qdr` file next to the drum pattern. The **Drums** tab is still the plain drum machine.
 
-Styles are plain text patterns in `CBandStyles.cpp`, so adding one takes a few lines.
+The drums are played by real drummers: `resources/grooves.txt` holds bars picked from Google's [Groove MIDI Dataset](https://magenta.tensorflow.org/datasets/groove), with their original timing and dynamics. Each song sticks to one drummer, recorded close to your tempo, and bass and keys follow their swing.
+
+Bass and keys are plain text patterns in `CBandStyles.cpp`, so adding a style takes a few lines.
+
+> Grooves adapted from the Groove MIDI Dataset, © Google LLC, licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Gillick, Roberts, Engel, Eck and Bamman, *Learning to Groove with Inverse Sequence Transformations*, ICML 2019. Extracted with `tools/extract_grooves.py`.
 
 ## 🎹 How it works
 

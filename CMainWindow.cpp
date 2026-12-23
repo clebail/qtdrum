@@ -707,7 +707,7 @@ bool CMainWindow::playBand(void) {
         bandPlayer->setVolume(static_cast<EBandPart>(i), bandPanel->getVolume(static_cast<EBandPart>(i)));
         bandPlayer->setMute(static_cast<EBandPart>(i), bandPanel->isMuted(static_cast<EBandPart>(i)));
     }
-    bandPlayer->start(generator.generate(grid, bandPanel->getNbChorus()), spTempo->value());
+    bandPlayer->start(generator.generate(grid, bandPanel->getNbChorus(), spTempo->value()), spTempo->value());
 
     return true;
 }

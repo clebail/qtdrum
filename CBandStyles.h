@@ -4,6 +4,12 @@
 #include <QString>
 #include <QVector>
 
+// Placement par rapport au temps, en ticks (480 par temps). Positif : en arrière, "au fond du temps"
+typedef struct _SFeel {
+    int snare, bass, keys;
+    int swing16;            // Retard des doubles croches faibles, pour les styles binaires qui balancent
+}SFeel;
+
 typedef struct _SDrumLine {
     int note;
     const char *steps;
@@ -26,6 +32,7 @@ typedef struct _SBandStyle {
     bool triplet;
     bool walking;
     int bassProgram, keysProgram;
+    SFeel feel;
     QVector<SDrumLine> drumsA, drumsB, fill;
     QVector<const char *> bass;
     QVector<const char *> keysA, keysB;

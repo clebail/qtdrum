@@ -1,5 +1,6 @@
 #include <algorithm>
 #include <cstdlib>
+#include <cmath>
 #include <cstring>
 #include "CBandGenerator.h"
 
@@ -11,19 +12,91 @@
 #define CRASH                   49
 #define COUNT_NOTE              42
 #define FILL_EVERY              8
+#define PHRASE_BARS             4
+#define KICK                    36
+#define SNARE                   38
+#define HAT                     42
+#define HAT_OPEN                46
+
+// Relances sur la fin de la mesure, communes aux styles : deux temps, ou seulement le dernier
+static const QVector<QVector<SDrumLine>>& halfFills(bool triplet) {
+    static const QVector<QVector<SDrumLine>> straight = {
+        {{SNARE, "xxxxX.X."}},
+        {{SNARE, "xx......"}, {50, "..xx...."}, {47, "....xx.."}, {43, "......xx"}},
+        {{SNARE, "..x..x.X"}, {KICK, "x..x..x."}},
+        {{SNARE, "o.oxoxXX"}},
+        {{SNARE, "x..x...."}, {KICK, "..x..x.."}, {47, "....x.x."}, {43, ".......X"}}
+    };
+    static const QVector<QVector<SDrumLine>> ternary = {
+        {{SNARE, "x.xX.x"}},
+        {{SNARE, "xx...."}, {50, "..xx.."}, {43, "....xx"}},
+        {{SNARE, "..x..X"}, {KICK, "x..x.."}},
+        {{SNARE, "oxoxXX"}},
+        {{47, "x.x..."}, {SNARE, ".x..x."}, {43, "...x.X"}}
+    };
+
+    return triplet ? ternary : straight;
+}
+
+static int stepVelocity(char code) {
+    return code == 'X' ? 112 : code == 'x' ? 88 : code == 'o' ? 46 : 0;
+}
 
 CBandGenerator::CBandGenerator(const SBandStyle& style, unsigned int seed) : style(style), random(seed) {
-    voicingChord = -1;
+    voicingChord = breakBar = -1;
+    swing = 2.0 / 3;
+    take = nullptr;
+    phraseStart = 0;
 }
 
 int CBandGenerator::pick(int count) {
     return static_cast<int>(random() % static_cast<unsigned>(count));
 }
 
+bool CBandGenerator::chance(double probability) {
+    return pick(10000) < probability * 10000;
+}
+
+double CBandGenerator::gauss(double deviation) {
+    return qBound(-2.5 * deviation, std::normal_distribution<double>(0, deviation)(random), 2.5 * deviation);
+}
+
+bool CBandGenerator::isChange(int beat) const {
+    return beat == 0 || beatChord[beat] != beatChord[beat - 1];
+}
+
+// Position réellement jouée : balancement, placement du style, dérive du musicien et petite imprécision
+int CBandGenerator::place(EBandPart part, int tick, int note) {
+    int beat = tick / TICKS_PER_BEAT, inBeat = tick % TICKS_PER_BEAT;
+    int offset = part == bpBass ? style.feel.bass : part == bpKeys ? style.feel.keys : note == SNARE ? style.feel.snare : 0;
+
+    if(style.triplet) {
+        const int weak = TICKS_PER_BEAT * 2 / 3;
+        double position = swing * TICKS_PER_BEAT;
+
+        inBeat = qRound(inBeat <= weak ? inBeat * position / weak
+                                       : position + (inBeat - weak) * (TICKS_PER_BEAT - position) / (TICKS_PER_BEAT - weak));
+    }else if(inBeat % (TICKS_PER_BEAT / 2) == TICKS_PER_BEAT / 4) {
+        inBeat += style.feel.swing16;
+    }
+
+    return beat * TICKS_PER_BEAT + inBeat + offset + qRound(drift[part][beat] + gauss(part == bpDrums ? 2.5 : 4));
+}
+
 // Les positions sont relatives au début de la grille, le décompte est ajouté ici
 void CBandGenerator::add(EBandPart part, int tick, int length, int note, int velocity) {
-    velocity = qBound(1, velocity + pick(11) - 5, 127);
-    song.notes.append({tick + TICKS_PER_BAR, length, part, note, velocity});
+    int beat = tick / TICKS_PER_BEAT, bar = tick / TICKS_PER_BAR;
+
+    if(bar == breakBar && part != bpDrums) {
+        if(tick % TICKS_PER_BEAT != 0 || (beat % BEATS_PER_BAR != 0 && !isChange(beat))) {
+            return;
+        }
+        length = qMin(length, TICKS_PER_BEAT / 2);
+        velocity += 12;
+    }
+
+    velocity = qBound(1, qRound(velocity * (0.80 + 0.32 * intensity[bar]) + gauss(5)), 127);
+    song.notes.append({place(part, tick, note) + TICKS_PER_BAR, length, part, note, velocity});
 }
 
 // Premier temps après "beat" où l'accord change
@@ -41,7 +114,7 @@ int CBandGenerator::bassRoot(int chord) const {
     return BASS_LOWEST + (chords[chord].bass - BASS_LOWEST % 12 + 12) % 12;
 }
 
-SBandSong CBandGenerator::generate(const CChordGrid& grid, int nbChorus) {
+SBandSong CBandGenerator::generate(const CChordGrid& grid, int nbChorus, int tempo) {
     int nbGridBars = static_cast<int>(grid.bars.size());
     int nbBars = nbGridBars * nbChorus;
 
@@ -51,7 +124,8 @@ SBandSong CBandGenerator::generate(const CChordGrid& grid, int nbChorus) {
     chords.clear();
     beatChord.clear();
     voicing.clear();
-    voicingChord = -1;
+    keysPhrase.clear();
+    voicingChord = heldChord = breakBar = -1;
 
     if(nbBars == 0) {
         return song;
@@ -72,6 +146,34 @@ SBandSong CBandGenerator::generate(const CChordGrid& grid, int nbChorus) {
         }
     }
 
+    // Plus c'est rapide, plus le swing se redresse
+    swing = qBound(0.58, 0.69 - (tempo - 90) * 0.0008, 0.69);
+
+    // La basse et le clavier se calent sur le swing du batteur
+    chooseTake(tempo);
+    if(take != nullptr && style.triplet) {
+        swing = take->swing;
+    }
+
+    // Chaque musicien avance ou retarde lentement, au lieu de trembler au hasard à chaque note
+    for(int part=0;part<bpNbPart;part++) {
+        double value = 0;
+
+        drift[part].clear();
+        for(int beat=0;beat<beatChord.size();beat++) {
+            value = value * 0.85 + gauss(part == bpDrums ? 1.5 : 3);
+            drift[part].append(value);
+        }
+    }
+
+    // Le morceau monte de grille en grille, et chaque phrase de 8 mesures respire
+    intensity.clear();
+    for(int bar=0;bar<=nbBars;bar++) {
+        double progress = nbChorus > 1 ? static_cast<double>(qMin(bar / nbGridBars, nbChorus - 1)) / (nbChorus - 1) : 0.5;
+
+        intensity.append(qBound(0.0, 0.25 + 0.5 * progress + 0.2 * (bar % FILL_EVERY) / FILL_EVERY + gauss(0.04), 1.0));
+    }
+
     song.bars.append(-1);
     for(int beat=0;beat<BEATS_PER_BAR;beat++) {
         song.notes.append({beat * TICKS_PER_BEAT, TICKS_PER_BEAT / 4, bpCount, COUNT_NOTE, beat == 0 ? 120 : 95});
@@ -90,12 +192,33 @@ SBandSong CBandGenerator::generate(const CChordGrid& grid, int nbChorus) {
 
         // Relance à la fin de chaque section, et toutes les 8 mesures
         bool lastOfSection = index == nbGridBars - 1 || !grid.bars[index + 1].section.isEmpty();
-        bool fill = lastOfSection || sectionBar % FILL_EVERY == FILL_EVERY - 1;
+        bool lastChorus = nbChorus > 1 && bar >= nbBars - nbGridBars;
+        bool softStyle = std::none_of(style.fill.begin(), style.fill.end(), [](const SDrumLine& line) { return line.note == SNARE; });
+        int fill = 0;
+
+        // 1 : dernier temps, 2 : deux derniers temps, 3 : relance propre au style
+        if(softStyle) {
+            fill = lastOfSection ? 3 : 0;
+        }else if(lastOfSection) {
+            fill = chance(0.35) ? 3 : chance(0.75) ? 2 : 1;
+        }else if(sectionBar % FILL_EVERY == FILL_EVERY - 1) {
+            fill = chance(0.5) ? 2 : 1;
+        }else if(sectionBar % PHRASE_BARS == PHRASE_BARS - 1 && chance(0.35)) {
+            fill = 1;
+        }
+
+        // De temps en temps, tout le monde s'arrête en fin de grille et laisse la batterie relancer
+        breakBar = !softStyle && !style.walking && index == nbGridBars - 1 && nbGridBars >= PHRASE_BARS && chance(0.3) ? bar : -1;
 
         song.bars.append(index);
-        generateDrums(bar, sectionB, fill, crash);
+        crash = crash && (index == 0 || chance(intensity[bar]));
+        if(take != nullptr && bar != breakBar) {
+            generateGroove(bar, sectionBar, sectionB || lastChorus, fill, crash);
+        }else {
+            generateDrums(bar, sectionB || lastChorus, fill, crash);
+        }
         if(!style.walking) {
-            generateBass(bar);
+            generateBass(bar, lastOfSection);
         }
         generateKeys(bar, sectionB);
 
@@ -103,6 +226,7 @@ SBandSong CBandGenerator::generate(const CChordGrid& grid, int nbChorus) {
         sectionBar++;
     }
 
+    breakBar = -1;
     if(style.walking) {
         generateWalking(nbBars * BEATS_PER_BAR);
     }
@@ -114,27 +238,138 @@ SBandSong CBandGenerator::generate(const CChordGrid& grid, int nbChorus) {
     return song;
 }
 
-void CBandGenerator::generateDrums(int bar, bool sectionB, bool fill, bool crash) {
-    const QVector<SDrumLine>& lines = fill ? style.fill : sectionB ? style.drumsB : style.drumsA;
-    int start = bar * TICKS_PER_BAR;
+// Un seul batteur pour tout le morceau, de préférence enregistré à un tempo proche
+void CBandGenerator::chooseTake(int tempo) {
+    const QVector<SGrooveTake>& takes = CGrooveLibrary::takes(style.id);
+    QVector<double> weights;
+    double total = 0;
 
-    for(const SDrumLine& line : lines) {
-        int nbSteps = static_cast<int>(strlen(line.steps));
+    take = nullptr;
+    for(const SGrooveTake& candidate : takes) {
+        double distance = std::log(static_cast<double>(tempo) / candidate.tempo) / 0.2;
 
-        for(int step=0;step<nbSteps;step++) {
-            int velocity = 0;
+        weights.append(std::exp(-distance * distance / 2) + 0.001);
+        total += weights.last();
+    }
 
-            switch(line.steps[step]) {
-            case 'X': velocity = 112; break;
-            case 'x': velocity = 88; break;
-            case 'o': velocity = 48; break;
-            case 'r': velocity = pick(4) == 0 ? 45 : 0; break;
-            }
+    double draw = total * pick(10000) / 10000;
+    for(int i=0;i<takes.size();i++) {
+        draw -= weights[i];
+        if(draw < 0 || i == takes.size() - 1) {
+            take = &takes[i];
+            return;
+        }
+    }
+}
+
+// Rejoue des phrases entières de la prise, choisies selon l'énergie du moment
+void CBandGenerator::generateGroove(int bar, int sectionBar, bool sectionB, int fill, bool crash) {
+    int inPhrase = sectionBar % PHRASE_BARS, start = bar * TICKS_PER_BAR, end = TICKS_PER_BAR, steps = style.triplet ? 12 : 16;
+    bool hasSnare = std::any_of(style.fill.begin(), style.fill.end(), [](const SDrumLine& line) { return line.note == SNARE; });
+
+    if(inPhrase == 0) {
+        double wanted = qBound(0.0, intensity[bar] + (sectionB ? 0.15 : -0.1) + gauss(0.12), 1.0);
+
+        phraseStart = take->phrases[qRound(wanted * (take->phrases.size() - 1))];
+    }
+
+    const CGrooveBar *hits = &take->bars[phraseStart + inPhrase];
+    if(fill >= 2 && !take->fills.isEmpty() && (!hasSnare || chance(0.7))) {
+        hits = &take->fills[pick(static_cast<int>(take->fills.size()))];
+        fill = 0;
+    }else if(fill != 0 && hasSnare) {
+        end = fill == 1 ? TICKS_PER_BAR - TICKS_PER_BEAT : TICKS_PER_BAR / 2;
+    }
+
+    for(const SGrooveHit& hit : *hits) {
+        if(crash && hit.tick < TICKS_PER_BEAT / 8 && (hit.note == CRASH || hit.note == 57)) {
+            crash = false;
+        }
+        // Une note juste avant la relance ferait doublon avec elle
+        if(hit.tick < end - (end < TICKS_PER_BAR ? TICKS_PER_BEAT / 10 : 0)) {
+            int velocity = qBound(1, qRound(hit.velocity * (0.86 + 0.22 * intensity[bar])), 127);
+
+            song.notes.append({start + TICKS_PER_BAR + hit.tick, TICKS_PER_BEAT / 8, bpDrums, hit.note, velocity});
+        }
+    }
+
+    if(end < TICKS_PER_BAR) {
+        addFill(bar, end * steps / TICKS_PER_BAR);
+    }
+    if(crash) {
+        add(bpDrums, start, TICKS_PER_BEAT, CRASH, 95);
+    }
+}
+
+// Relance de fin de mesure, à partir du pas "fillStart"
+void CBandGenerator::addFill(int bar, int fillStart) {
+    const QVector<QVector<SDrumLine>>& fills = halfFills(style.triplet);
+    int nbSteps = style.triplet ? 12 : 16, perBeat = nbSteps / BEATS_PER_BAR;
+
+    for(const SDrumLine& line : fills[pick(static_cast<int>(fills.size()))]) {
+        for(int step=fillStart;step<nbSteps;step++) {
+            int velocity = stepVelocity(line.steps[step - nbSteps / 2]);
 
             if(velocity != 0) {
-                add(bpDrums, start + step * TICKS_PER_BAR / nbSteps, TICKS_PER_BEAT / 8, line.note, velocity);
+                // La relance pousse vers la mesure suivante
+                add(bpDrums, bar * TICKS_PER_BAR + step * TICKS_PER_BAR / nbSteps, TICKS_PER_BEAT / 8, line.note, velocity - 10 + 14 * (step - fillStart) / perBeat);
             }
         }
+    }
+}
+
+void CBandGenerator::generateDrums(int bar, bool sectionB, int fill, bool crash) {
+    const QVector<SDrumLine>& lines = fill == 3 ? style.fill : sectionB ? style.drumsB : style.drumsA;
+    int nbSteps = style.triplet ? 12 : 16, perBeat = nbSteps / BEATS_PER_BAR;
+    int start = bar * TICKS_PER_BAR, stepTicks = TICKS_PER_BAR / nbSteps;
+    int fillStart = fill == 1 ? nbSteps - perBeat : fill == 2 ? nbSteps / 2 : nbSteps;
+    double level = intensity[bar];
+    bool stopped = bar == breakBar, hasSnare = false;
+    QVector<bool> snare(nbSteps, false), kick(nbSteps, false);
+
+    if(stopped) {
+        fillStart = nbSteps / 2;
+    }
+
+    for(const SDrumLine& line : lines) {
+        for(int step=0;step<fillStart;step++) {
+            char code = line.steps[step];
+            int note = line.note, velocity = code == 'r' && chance(0.15 + 0.25 * level) ? 40 : stepVelocity(code);
+
+            if(velocity == 0 || (stopped && step != 0)) {
+                continue;
+            }
+
+            // Le charley s'ouvre parfois avant de retomber sur le temps suivant
+            if(note == HAT && step == nbSteps - (style.triplet ? 1 : 2) && chance(0.2 * level)) {
+                note = HAT_OPEN;
+            }
+            snare[step] = snare[step] || note == SNARE;
+            kick[step] = kick[step] || note == KICK;
+            add(bpDrums, start + step * stepTicks, TICKS_PER_BEAT / 8, note, velocity);
+        }
+        hasSnare = hasSnare || line.note == SNARE;
+    }
+
+    if(stopped) {
+        add(bpDrums, start, TICKS_PER_BEAT, KICK, 112);
+        crash = true;
+    }else if(hasSnare) {
+        // Notes fantômes de caisse claire et grosse caisse en plus, entre les temps
+        for(int step=1;step<fillStart;step++) {
+            if(step % perBeat == 0 || snare[step] || kick[step]) {
+                continue;
+            }
+            if(chance(0.03 + 0.07 * level)) {
+                add(bpDrums, start + step * stepTicks, TICKS_PER_BEAT / 8, SNARE, 32 + pick(12));
+            }else if(step % perBeat == perBeat - 1 && step > nbSteps / 4 && chance(0.10 * level)) {
+                add(bpDrums, start + step * stepTicks, TICKS_PER_BEAT / 8, KICK, 72);
+            }
+        }
+    }
+
+    if(fillStart < nbSteps) {
+        addFill(bar, fillStart);
     }
 
     if(crash) {
@@ -142,12 +377,25 @@ void CBandGenerator::generateDrums(int bar, bool sectionB, bool fill, bool crash
     }
 }
 
-void CBandGenerator::generateBass(int bar) {
+void CBandGenerator::generateBass(int bar, bool lastOfSection) {
     const char *steps = style.bass[bar % style.bass.size()];
     int nbSteps = static_cast<int>(strlen(steps));
     int stepTicks = TICKS_PER_BAR / nbSteps;
     int start = bar * TICKS_PER_BAR;
+    int lastBeat = bar * BEATS_PER_BAR + BEATS_PER_BAR - 1, limit = start + TICKS_PER_BAR;
+    int next = beatChord[lastBeat + 1];
     QVector<int> hits;
+
+    // Une petite montée vers l'accord suivant remplace parfois le dernier temps
+    bool walkUp = bar != breakBar && !isChange(lastBeat) && isChange(lastBeat + 1)
+            && !chords[next].noChord && !chords[beatChord[lastBeat]].noChord && chance(lastOfSection ? 0.5 : 0.3);
+    if(walkUp) {
+        int target = bassRoot(next), side = target - 2 < BASS_LOWEST || chance(0.25) ? 1 : -1;
+
+        limit = lastBeat * TICKS_PER_BEAT;
+        add(bpBass, limit, TICKS_PER_BEAT * 2 / 5, target + 2 * side, 90);
+        add(bpBass, limit + (style.triplet ? TICKS_PER_BEAT * 2 / 3 : TICKS_PER_BEAT / 2), TICKS_PER_BEAT / 4, target + side, 97);
+    }
 
     for(int step=0;step<nbSteps;step++) {
         char code = steps[step];
@@ -159,6 +407,7 @@ void CBandGenerator::generateBass(int bar) {
         for(int s=step+1;s<nbSteps && steps[s] == '-';s++) {
             end += stepTicks;
         }
+        end = qMin(end, limit);
 
         while(tick < end) {
             int beat = tick / TICKS_PER_BEAT;
@@ -170,13 +419,16 @@ void CBandGenerator::generateBass(int bar) {
                 int note = bassRoot(chord);
 
                 if(code == 'a' || code == 'y') {
-                    int next = beatChord[beat + 1];
+                    int following = beatChord[beat + 1];
 
-                    if(!chords[next].noChord) {
-                        note = bassRoot(next) + (code == 'y' ? 0 : bassRoot(next) == BASS_LOWEST || pick(3) == 0 ? 1 : -1);
+                    if(!chords[following].noChord) {
+                        note = bassRoot(following) + (code == 'y' ? 0 : bassRoot(following) == BASS_LOWEST || pick(3) == 0 ? 1 : -1);
                     }
                 }else {
                     note += chords[chord].degree(code);
+                    if(code == '1' && step % (nbSteps / 2) != 0 && !isChange(beat) && chance(0.12)) {
+                        note += 12;
+                    }
                 }
                 add(bpBass, tick, stop - tick - stepTicks / 6, note, code == '1' ? 100 : 90);
             }
@@ -271,6 +523,8 @@ void CBandGenerator::addKeys(int tick, int length, int chord, int velocity) {
     }
 
     if(chord != voicingChord) {
+        // Le même accord redemandé : il faut un autre renversement
+        int lastVoiced = voicing.isEmpty() ? -1 : heldChord;
         QVector<int> tones = chords[chord].intervals, best;
         int bestCost = 0;
 
@@ -302,6 +556,9 @@ void CBandGenerator::addKeys(int tick, int length, int chord, int velocity) {
                         cost += 2 * abs(notes[n] - voicing[qMin(n, static_cast<int>(voicing.size()) - 1)]);
                     }
                 }
+                if(chord == lastVoiced && notes == voicing) {
+                    cost += 1000;
+                }
                 cost += abs(sum / static_cast<int>(notes.size()) - KEYS_CENTER);
                 cost += qMax(0, notes.last() - notes.first() - 14) * 2;
 
@@ -312,17 +569,44 @@ void CBandGenerator::addKeys(int tick, int length, int chord, int velocity) {
             }
         }
         voicing = best;
-        voicingChord = chord;
+        voicingChord = heldChord = chord;
     }
 
-    for(int note : voicing) {
-        add(bpKeys, tick, length, note, velocity);
+    // Les doigts ne tombent pas tous ensemble, et la note du haut ressort
+    int spread = 0;
+    for(int i=0;i<voicing.size();i++) {
+        add(bpKeys, tick, length, voicing[i], velocity + (i == voicing.size() - 1 ? 7 : -3));
+        if(!song.notes.isEmpty() && song.notes.last().part == bpKeys) {
+            song.notes.last().tick += spread;
+        }
+        spread += 2 + pick(6);
     }
 }
 
 void CBandGenerator::generateKeys(int bar, bool sectionB) {
     const QVector<const char *>& patterns = sectionB ? style.keysB : style.keysA;
-    const char *steps = patterns[pick(static_cast<int>(patterns.size()))];
+    int inPhrase = bar % PHRASE_BARS;
+
+    // Une idée de deux mesures, répétée puis variée : ça s'écoute mieux qu'un tirage à chaque mesure
+    if(inPhrase == 0 || keysPhrase.size() != PHRASE_BARS) {
+        const QVector<const char *>& other = chance(intensity[bar] * 0.4) ? style.keysB : patterns;
+        const char *first = patterns[pick(static_cast<int>(patterns.size()))];
+        const char *second = other[pick(static_cast<int>(other.size()))];
+
+        keysPhrase = {first, second, first, other[pick(static_cast<int>(other.size()))]};
+    }
+
+    // Le pianiste de jazz laisse parfois de l'air
+    if(style.walking && inPhrase != 0 && chance(0.12)) {
+        return;
+    }
+
+    // Sur un accord qui dure, on change de renversement
+    if(!isChange(bar * BEATS_PER_BAR) && chance(0.4)) {
+        voicingChord = -1;
+    }
+
+    const char *steps = keysPhrase[inPhrase];
     int nbSteps = static_cast<int>(strlen(steps));
     int stepTicks = TICKS_PER_BAR / nbSteps;
 

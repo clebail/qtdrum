@@ -36,6 +36,7 @@ SOURCES += main.cpp\
     CChord.cpp \
     CChordGridWidget.cpp \
     CBandStyles.cpp \
+    CGrooveLibrary.cpp \
     CBandGenerator.cpp \
     CBandPlayer.cpp \
     CBandPanel.cpp
@@ -53,6 +54,7 @@ HEADERS  += CMainWindow.h \
     CChord.h \
     CChordGridWidget.h \
     CBandStyles.h \
+    CGrooveLibrary.h \
     CBandGenerator.h \
     CBandPlayer.h \
     CBandPanel.h
