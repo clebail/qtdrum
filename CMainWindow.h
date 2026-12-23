@@ -15,6 +15,7 @@
 #include <dispatch/dispatch.h>
 #endif
 #include "ui_CMainWindow.h"
+#include "CBandPlayer.h"
 
 class CNoteDetector;
 
@@ -60,6 +61,13 @@ private slots:
     void on_cbMicStart_toggled(bool);
     void onMicNoteDetected(int midiNote, double frequency);
     void onMicError(const QString &message);
+    void on_tabWidget_currentChanged(int);
+    void onBandEdited(void);
+    void onBandStyleTempo(int);
+    void onBandVolume(int, int);
+    void onBandMute(int, bool);
+    void onBandBeat(int, int, int);
+    void onBandFinished(int);
 protected:
     virtual void closeEvent(QCloseEvent *event);
 private:
@@ -86,6 +94,9 @@ private:
     QElapsedTimer micHoldTimer;
     bool micHolding;
     bool optionsOpen;
+    bool posixTimerRunning;
+    bool isBandUsed;
+    CBandPlayer *bandPlayer;
 
     void initDrumKit(void);
     void setOpenFileName(QString openFileName, QString fullOpenFileName);
@@ -102,6 +113,9 @@ private:
     void play(void);
     void updateMicListening(void);
     void updateMicStartLabel(void);
+    void initBand(void);
+    bool playBand(void);
+    bool isBandMode(void) const;
 };
 
 #endif // CMAINWINDOW_H

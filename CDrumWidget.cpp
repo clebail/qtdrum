@@ -22,7 +22,9 @@ CDrumWidget::CDrumWidget(QWidget *parent) : QWidget(parent) {
     setMouseTracking(true);
     setContextMenuPolicy(Qt::DefaultContextMenu);
 
+#if QT_VERSION >= QT_VERSION_CHECK(6, 5, 0)
     connect(QGuiApplication::styleHints(), &QStyleHints::colorSchemeChanged, this, qOverload<>(&QWidget::update));
+#endif
 }
 
 void CDrumWidget::addPad(SPad *pad, bool doRepaint) {

@@ -32,7 +32,13 @@ SOURCES += main.cpp\
 	CTimeAffich.cpp \ 
     COptionsDialog.cpp \
     CNoteDetector.cpp \
-    CLevelMeter.cpp
+    CLevelMeter.cpp \
+    CChord.cpp \
+    CChordGridWidget.cpp \
+    CBandStyles.cpp \
+    CBandGenerator.cpp \
+    CBandPlayer.cpp \
+    CBandPanel.cpp
 
 
 HEADERS  += CMainWindow.h \
@@ -43,7 +49,13 @@ HEADERS  += CMainWindow.h \
     COptionsDialog.h \
     CTheme.h \
     CNoteDetector.h \
-    CLevelMeter.h
+    CLevelMeter.h \
+    CChord.h \
+    CChordGridWidget.h \
+    CBandStyles.h \
+    CBandGenerator.h \
+    CBandPlayer.h \
+    CBandPanel.h
 
 FORMS    += CMainWindow.ui \
     COptionsDialog.ui

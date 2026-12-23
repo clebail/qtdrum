@@ -9,6 +9,8 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QTextStream>
+#include <QPlainTextEdit>
+#include <QRandomGenerator>
 #include "CMainWindow.h"
 #include "CDrumKit.h"
 #include "COptionsDialog.h"
@@ -135,7 +137,9 @@ CMainWindow::CMainWindow(QWidget *parent) : QMainWindow(parent) {
 
     playing = false;
     applyTheme();
+#if QT_VERSION >= QT_VERSION_CHECK(6, 5, 0)
     connect(QGuiApplication::styleHints(), &QStyleHints::colorSchemeChanged, this, &CMainWindow::applyTheme);
+#endif
 #ifdef Q_OS_MACOS
     posixTimer = nullptr;
 #endif
@@ -166,6 +170,10 @@ CMainWindow::CMainWindow(QWidget *parent) : QMainWindow(parent) {
     updateMicStartLabel();
     cbMicStart->setChecked(settings->value("micStartEnabled", false).toBool());
 
+    posixTimerRunning = false;
+    isBandUsed = false;
+    initBand();
+
     qApp->installEventFilter(this);
 }
 
@@ -189,7 +197,17 @@ bool CMainWindow::eventFilter(QObject *object, QEvent *event) {
     // Pas de raccourcis globaux quand un dialogue est ouvert (ex : saisie d'une touche dans Options).
     if(event->type() == QEvent::KeyPress && QApplication::activeModalWidget() == nullptr) {
         QKeyEvent *keyEvent = static_cast<QKeyEvent *>(event);
+        QWidget *editor = qobject_cast<QPlainTextEdit *>(QApplication::focusWidget());
 
+        // Dans la grille d'accords, "Bb7" ne doit pas lancer la lecture
+        if(editor != nullptr) {
+            if(keyEvent->key() == Qt::Key_Escape) {
+                editor->clearFocus();
+                return true;
+            }
+
+            return QObject::eventFilter(object, event);
+        }
 
         if(keyEvent->key() == keyPlayStop) {
             on_pbPlayPause_clicked();
@@ -260,6 +278,11 @@ void CMainWindow::on_actNewFile_triggered(bool) {
         setOpenFileName("unamed.qdr", "unamed.qdr");
 
         drumWidget->clear();
+        {
+            QSignalBlocker blocker(bandPanel);
+            bandPanel->reset();
+        }
+        isBandUsed = false;
 
         for(int i=0;i<pads.length();i++) {
            pads.at(i)->mute = false;
@@ -284,7 +307,7 @@ void CMainWindow::on_actOpenFile_triggered(bool) {
                     QFileInfo fileInfo(file);
 
                     isOpenFileUnsaved = false;
-                    setOpenFileName(fileInfo.fileName(), fullOpenFileName);
+                    setOpenFileName(fileInfo.fileName(), fileName);
                 }
 
                  file.close();
@@ -375,7 +398,9 @@ void CMainWindow::on_drumWidget_edit(const SPad&, const QByteArray&, int) {
 
 void CMainWindow::on_spTempo_valueChanged(int value) {
     // isOpenFileUnsaved = true;
-    if(playing) {
+    if(bandPlayer->isRunning()) {
+        bandPlayer->setTempo(value);
+    }else if(playing) {
         setPOSIXTimerTime(ONE_MINUTE / value / timerParams.nbDiv);
     }
 }
@@ -432,6 +457,10 @@ QString CMainWindow::createFileContent(void) {
         fileContent += QString::number(pads[i]->note)+": "+QString(matrice[i])+"\n";
     }
 
+    if(isBandUsed || isBandMode()) {
+        fileContent += bandPanel->toFile(isBandMode());
+    }
+
     return fileContent;
 }
 
@@ -442,6 +471,7 @@ bool CMainWindow::loadFile(QString fileContent) {
         int paramsSize = QString("Params: ").size();
         int i = fileContent.indexOf("\n") +1;
         QList<SPad> newPads;
+        QList<QStringList> bandLines;
 
         QStringList params = fileContent.mid(paramsSize, i - paramsSize - 1).split(",");
 
@@ -454,7 +484,9 @@ bool CMainWindow::loadFile(QString fileContent) {
             QString line = (posCR == -1 ? fileContent.mid(i) : fileContent.mid(i, posCR-i));
             QStringList elts = line.split(": ");
 
-            if(elts.size() == 2) {
+            if(elts.size() == 2 && (elts[0] == "Band" || elts[0] == "Chords")) {
+                bandLines.append(elts);
+            }else if(elts.size() == 2) {
                 newPads.append(SPad("", static_cast<unsigned char>(elts[0].toInt()), elts[1].toLatin1()));
             }else {
                 return false;
@@ -473,6 +505,17 @@ bool CMainWindow::loadFile(QString fileContent) {
 
         for(i=0;i<newPads.size();i++) {
             drumWidget->setMatriceRow(newPads[i].note, newPads[i].map);
+        }
+
+        bandPanel->reset();
+        for(const QStringList& line : bandLines) {
+            bandPanel->loadFileLine(line[0], line[1]);
+        }
+        isBandUsed = !bandLines.isEmpty();
+        if(isBandUsed && bandPanel->isActiveInFile()) {
+            tabWidget->setCurrentWidget(bandPanel);
+        }else {
+            tabWidget->setCurrentWidget(tabDrums);
         }
 
         drumWidget->repaint();
@@ -558,6 +601,7 @@ bool CMainWindow::startPOSIXTimer(int intervalMS) {
 
     if(timer_create (CLOCK_REALTIME, &sigev, &posixTimer) == 0) {
         if(timer_settime (posixTimer, 0, &itimer, nullptr) == 0) {
+            posixTimerRunning = true;
             return true;
         }
     }
@@ -566,7 +610,10 @@ bool CMainWindow::startPOSIXTimer(int intervalMS) {
 }
 
 void CMainWindow::stopPOSIXTimer(void) {
-    timer_delete(posixTimer);
+    if(posixTimerRunning) {
+        timer_delete(posixTimer);
+        posixTimerRunning = false;
+    }
 }
 
 bool CMainWindow::setPOSIXTimerTime(int intervalMS) {
@@ -607,6 +654,8 @@ void CMainWindow::enableControls(bool enable) {
     spMute->setEnabled(enable);
     spMuteOver->setEnabled(enable);
     actOptions->setEnabled(enable);
+    bandPanel->setEditable(enable);
+    tabWidget->tabBar()->setEnabled(enable);
 }
 
 void CMainWindow::pause(void) {
@@ -620,13 +669,102 @@ void CMainWindow::pause(void) {
     updatePlayIcon(false);
 
     stopPOSIXTimer();
+    bandPlayer->stop();
+    bandPanel->clearPosition();
 
     drumWidget->setCurTemps(-1);
 
     updateMicListening();
 }
 
+void CMainWindow::initBand(void) {
+    bandPlayer = new CBandPlayer(this);
+
+    connect(bandPanel, SIGNAL(edited()), this, SLOT(onBandEdited()));
+    connect(bandPanel, SIGNAL(styleTempo(int)), this, SLOT(onBandStyleTempo(int)));
+    connect(bandPanel, SIGNAL(volumeChanged(int, int)), this, SLOT(onBandVolume(int, int)));
+    connect(bandPanel, SIGNAL(muteChanged(int, bool)), this, SLOT(onBandMute(int, bool)));
+    connect(bandPlayer, SIGNAL(beat(int, int, int)), this, SLOT(onBandBeat(int, int, int)));
+    connect(bandPlayer, SIGNAL(finished(int)), this, SLOT(onBandFinished(int)));
+}
+
+// Chaque onglet a son mode : la boîte à rythmes, ou le groupe complet
+bool CMainWindow::isBandMode(void) const {
+    return tabWidget->currentWidget() == bandPanel;
+}
+
+bool CMainWindow::playBand(void) {
+    CChordGrid grid = bandPanel->getGrid();
+
+    if(grid.bars.isEmpty() || !grid.errors.isEmpty()) {
+        QMessageBox::warning(this, tr("Accompaniment"), grid.errors.isEmpty() ? tr("The chord grid is empty") : grid.errors.join("\n"));
+        return false;
+    }
+
+    CBandGenerator generator(bandPanel->getStyle(), QRandomGenerator::global()->generate());
+
+    for(int i=0;i<bpCount;i++) {
+        bandPlayer->setVolume(static_cast<EBandPart>(i), bandPanel->getVolume(static_cast<EBandPart>(i)));
+        bandPlayer->setMute(static_cast<EBandPart>(i), bandPanel->isMuted(static_cast<EBandPart>(i)));
+    }
+    bandPlayer->start(generator.generate(grid, bandPanel->getNbChorus()), spTempo->value());
+
+    return true;
+}
+
+void CMainWindow::on_tabWidget_currentChanged(int) {
+    // La mesure et la coupe ne concernent que la batterie seule
+    widget->setVisible(!isBandMode());
+    widget_3->setVisible(!isBandMode());
+}
+
+void CMainWindow::onBandEdited(void) {
+    isBandUsed = true;
+    isOpenFileUnsaved = true;
+}
+
+void CMainWindow::onBandStyleTempo(int tempo) {
+    spTempo->setValue(tempo);
+}
+
+void CMainWindow::onBandVolume(int part, int volume) {
+    bandPlayer->setVolume(static_cast<EBandPart>(part), volume);
+}
+
+void CMainWindow::onBandMute(int part, bool mute) {
+    bandPlayer->setMute(static_cast<EBandPart>(part), mute);
+}
+
+void CMainWindow::onBandBeat(int playedBar, int gridBar, int beat) {
+    // Un temps encore en file d'attente peut arriver après l'arrêt
+    if(bandPlayer->isRunning()) {
+        ssTemps->setValue(beat + 1);
+        bandPanel->setPosition(playedBar, gridBar, beat);
+    }
+}
+
+void CMainWindow::onBandFinished(int session) {
+    if(playing && bandPlayer->isRunning() && session == bandPlayer->getSession()) {
+        on_pbPlayPause_clicked();
+    }
+}
+
 void CMainWindow::play(void) {
+    if(isBandMode()) {
+        if(!playBand()) {
+            playing = false;
+            return;
+        }
+
+        realTime = 0;
+        enableControls(false);
+        updatePlayIcon(true);
+        updateMicListening();
+        realTimeTimer->start();
+
+        return;
+    }
+
     timerParams.curTemps = 1;
     timerParams.curMeasure = 1;
     timerParams.nbMute = spMute->value();

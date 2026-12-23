@@ -33,7 +33,9 @@ CSevenSeg::CSevenSeg(QWidget *parent) : QWidget(parent) {
     segmentInactifColor = QColor();
     backgroundColor = QColor();
 
+#if QT_VERSION >= QT_VERSION_CHECK(6, 5, 0)
     connect(QGuiApplication::styleHints(), &QStyleHints::colorSchemeChanged, this, qOverload<>(&QWidget::update));
+#endif
 }
 
 void CSevenSeg::setValue(int value) {

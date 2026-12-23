@@ -12,6 +12,18 @@
 <context>
     <name>CMainWindow</name>
     <message>
+        <source>Drums</source>
+        <translation>Batterie</translation>
+    </message>
+    <message>
+        <source>Accompaniment</source>
+        <translation>Accompagnement</translation>
+    </message>
+    <message>
+        <source>The chord grid is empty</source>
+        <translation>La grille d'accords est vide</translation>
+    </message>
+    <message>
         <location filename="CMainWindow.ui" line="14"/>
         <source>QtDrum</source>
         <translation>QtDrum</translation>
@@ -460,6 +472,112 @@
         <location filename="COptionsDialog.cpp" line="63"/>
         <source>%1 - string %2 (%3)</source>
         <translation>%1 - corde %2 (%3)</translation>
+    </message>
+</context>
+<context>
+    <name>CBandPanel</name>
+    <message>
+        <source>Drums</source>
+        <translation>Batterie</translation>
+    </message>
+    <message>
+        <source>Bass</source>
+        <translation>Basse</translation>
+    </message>
+    <message>
+        <source>Keys</source>
+        <translation>Clavier</translation>
+    </message>
+    <message>
+        <source>Style :</source>
+        <translation>Style :</translation>
+    </message>
+    <message>
+        <source>Choruses :</source>
+        <translation>Grilles :</translation>
+    </message>
+    <message>
+        <source>Transpose :</source>
+        <translation>Transposer :</translation>
+    </message>
+    <message>
+        <source>[A] F7 | Bb7 | % | Cm7 F7</source>
+        <translation>[A] F7 | Bb7 | % | Cm7 F7</translation>
+    </message>
+    <message>
+        <source>Bars are separated by |, % repeats the previous bar, [A] and [B] start a section.
+C / / G7 gives one beat to each item. Press Escape to leave the editor.</source>
+        <translation>Les mesures sont séparées par |, % répète la mesure précédente, [A] et [B] commencent une section.
+C / / G7 donne un temps à chaque élément. Échap pour quitter la saisie.</translation>
+    </message>
+    <message>
+        <source>Chorus %1/%2, bar %3/%4</source>
+        <translation>Grille %1/%2, mesure %3/%4</translation>
+    </message>
+    <message>
+        <source>Count-in</source>
+        <translation>Décompte</translation>
+    </message>
+    <message>
+        <source>Ending</source>
+        <translation>Fin</translation>
+    </message>
+    <message numerus="yes">
+        <source>%n bar(s)</source>
+        <translation>
+            <numerusform>%n mesure</numerusform>
+            <numerusform>%n mesures</numerusform>
+        </translation>
+    </message>
+</context>
+<context>
+    <name>CBandStyles</name>
+    <message>
+        <source>Jazz swing</source>
+        <translation>Jazz swing</translation>
+    </message>
+    <message>
+        <source>Blues shuffle</source>
+        <translation>Blues shuffle</translation>
+    </message>
+    <message>
+        <source>Bossa nova</source>
+        <translation>Bossa nova</translation>
+    </message>
+    <message>
+        <source>Rock</source>
+        <translation>Rock</translation>
+    </message>
+    <message>
+        <source>Pop ballad</source>
+        <translation>Ballade pop</translation>
+    </message>
+    <message>
+        <source>Funk</source>
+        <translation>Funk</translation>
+    </message>
+    <message>
+        <source>Reggae</source>
+        <translation>Reggae</translation>
+    </message>
+    <message>
+        <source>Country</source>
+        <translation>Country</translation>
+    </message>
+</context>
+<context>
+    <name>CChordGrid</name>
+    <message>
+        <source>Line %1: nothing to repeat</source>
+        <translation>Ligne %1 : rien à répéter</translation>
+    </message>
+    <message>
+        <source>Line %1: more than %2 beats in &quot;%3&quot;</source>
+        <translation>Ligne %1 : plus de %2 temps dans « %3 »</translation>
+    </message>
+    <message>
+        <source>Line %1: unknown chord &quot;%2&quot;</source>
+        <translation>Ligne %1 : accord inconnu « %2 »</translation>
     </message>
 </context>
 </TS>

@@ -52,6 +52,23 @@ void CDrumKit::playNote(char note) {
     midiOut->sendMessage(&message);
 }
 
+// Appelée par le thread de l'accompagnement et par l'interface
+void CDrumKit::send(int status, int data1, int data2) {
+    std::lock_guard<std::mutex> lock(mutex);
+    std::vector<unsigned char> message;
+
+    if(!midiOut->isPortOpen()) {
+        return;
+    }
+
+    message.push_back(static_cast<unsigned char>(status));
+    message.push_back(static_cast<unsigned char>(data1));
+    if(data2 != -1) {
+        message.push_back(static_cast<unsigned char>(data2));
+    }
+    midiOut->sendMessage(&message);
+}
+
 QStringList CDrumKit::getMidiPorts(void) {
     QStringList list;
     int portCount = static_cast<int>(midiOut->getPortCount());

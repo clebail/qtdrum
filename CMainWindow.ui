@@ -430,7 +430,38 @@
      </widget>
     </item>
     <item>
-     <widget class="CDrumWidget" name="drumWidget" native="true"/>
+     <widget class="QTabWidget" name="tabWidget">
+      <property name="currentIndex">
+       <number>0</number>
+      </property>
+      <widget class="QWidget" name="tabDrums">
+       <attribute name="title">
+        <string>Drums</string>
+       </attribute>
+       <layout class="QVBoxLayout" name="verticalLayoutDrums">
+        <property name="leftMargin">
+         <number>0</number>
+        </property>
+        <property name="topMargin">
+         <number>0</number>
+        </property>
+        <property name="rightMargin">
+         <number>0</number>
+        </property>
+        <property name="bottomMargin">
+         <number>0</number>
+        </property>
+        <item>
+         <widget class="CDrumWidget" name="drumWidget" native="true"/>
+        </item>
+       </layout>
+      </widget>
+      <widget class="CBandPanel" name="bandPanel">
+       <attribute name="title">
+        <string>Accompaniment</string>
+       </attribute>
+      </widget>
+     </widget>
     </item>
    </layout>
   </widget>
@@ -513,6 +544,12 @@
    <class>CDrumWidget</class>
    <extends>QWidget</extends>
    <header>CDrumWidget.h</header>
+   <container>1</container>
+  </customwidget>
+  <customwidget>
+   <class>CBandPanel</class>
+   <extends>QWidget</extends>
+   <header>CBandPanel.h</header>
    <container>1</container>
   </customwidget>
   <customwidget>

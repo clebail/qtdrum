@@ -3,6 +3,7 @@
 
 #include <QStringList>
 #include <RtMidi.h>
+#include <mutex>
 
 class CDrumKit {
 public:
@@ -10,9 +11,11 @@ public:
 
     void init(int portNumber);
     void playNote(char note);
+    void send(int status, int data1, int data2 = -1);
     QStringList getMidiPorts(void);
 private:
     RtMidiOut *midiOut;
+    std::mutex mutex;
 
     CDrumKit(void);
 

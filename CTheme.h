@@ -11,11 +11,13 @@
 namespace CTheme {
 
 inline bool isDark(void) {
+#if QT_VERSION >= QT_VERSION_CHECK(6, 5, 0)
     Qt::ColorScheme scheme = QGuiApplication::styleHints()->colorScheme();
 
     if(scheme != Qt::ColorScheme::Unknown) {
         return scheme == Qt::ColorScheme::Dark;
     }
+#endif
 
     return QGuiApplication::palette().color(QPalette::Window).lightness() < 128;
 }

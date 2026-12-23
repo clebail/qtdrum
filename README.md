@@ -25,6 +25,23 @@ So `qtdrum` was born: a featherweight loop sequencer that fires MIDI notes at yo
 - ⏱️ **POSIX timers under the hood** — tight, drift-resistant timing instead of flaky GUI timers.
 - 💾 **Save & load your grooves** — store your patterns as plain-text `.qdr` files and bring them back any time.
 
+## 🎷 Accompaniment
+
+Need more than a drummer? Switch to the **Accompaniment** tab, pick a style, type your chords and hit play: drums, bass and keys are generated for the whole song, with fills, a count-in and an ending. Every take is a little different.
+
+```
+[A] F7 | Bb7 | F7 | %
+Bb7 | % | F7 | D7
+Gm7 | C7 | F7 D7 | Gm7 C7
+```
+
+- `|` separates bars, `%` repeats the previous one, and `C / / G7` gives one beat to each item.
+- `[A]` sections use the main variation of the style, any other letter (`[B]`, `[C]`...) the second one.
+- **Styles**: jazz swing, blues shuffle, bossa nova, rock, pop ballad, funk, reggae, country. All in 4/4.
+- Chords are saved in the `.qdr` file next to the drum pattern. The **Drums** tab is still the plain drum machine.
+
+Styles are plain text patterns in `CBandStyles.cpp`, so adding one takes a few lines.
+
 ## 🎹 How it works
 
 `qtdrum` doesn't make a single sound on its own — it's a conductor, not an orchestra. It sends **MIDI** to whatever synth you point it at:
