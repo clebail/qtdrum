@@ -43,6 +43,12 @@ The FluidSynth script expects the General MIDI soundfont at `/usr/share/sounds/s
 sudo apt install fluidsynth fluid-soundfont-gm   # or: timidity
 ```
 
+FluidSynth grabs the system's default output when it starts. To send it to a specific device (e.g. a Bluetooth speaker), name it with `AUDIO_DEVICE`:
+
+```bash
+AUDIO_DEVICE="JBL GO Essential" ./startFluidsynth.sh
+```
+
 ## 🔨 Building
 
 You'll need **Qt6** (core, gui, widgets, multimedia) and **RtMidi**.
